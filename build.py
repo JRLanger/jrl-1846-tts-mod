@@ -44,6 +44,15 @@ CARD_NAMES = {
     417: 'Mail Contract',
 }
 
+# The published save has no B&O station tokens on the B&O charter (every other
+# charter has its tokens). The build copies the Erie tokens, which sit in the
+# same column, onto the B&O charter with the B&O token image.
+ERIE_CHARTER, BO_CHARTER = '755642', '69f0bf'
+ERIE_TOKENS = ['30e3b2', 'bc8660', '4104b0', '5e6378']
+BO_TOKEN_GUIDS = ['b0a001', 'b0a002', 'b0a003', 'b0a004']
+BO_TOKEN_IMAGE = ('http://cloud-3.steamusercontent.com/ugc/958592200489866400/'
+                  '57EFE96AC5E25573EE331C3B96F87A21818398A9/')
+
 SCRIPTS = {
     'b539bd': 'Bank.lua',
     '98515e': 'StockMarket.lua',
@@ -66,6 +75,27 @@ def script_for(guid):
     if guid in PRIVATES:
         text = text.replace('{{NAME}}', PRIVATES[guid])
     return text
+
+
+def add_bo_tokens(save):
+    """Puts the 4 B&O station tokens on the B&O charter. Returns how many it added."""
+    import copy
+    top = {obj.get('GUID'): obj for obj in save['ObjectStates']}
+    if any(guid in top for guid in BO_TOKEN_GUIDS):
+        return 0
+    if any(obj.get('Name') == 'Custom_Tile' and BO_TOKEN_IMAGE in obj.get('CustomImage', {}).get('ImageURL', '')
+           for obj in save['ObjectStates']):
+        return 0
+    offset_x = top[BO_CHARTER]['Transform']['posX'] - top[ERIE_CHARTER]['Transform']['posX']
+    offset_z = top[BO_CHARTER]['Transform']['posZ'] - top[ERIE_CHARTER]['Transform']['posZ']
+    for erie_guid, new_guid in zip(ERIE_TOKENS, BO_TOKEN_GUIDS):
+        token = copy.deepcopy(top[erie_guid])
+        token['GUID'] = new_guid
+        token['Transform']['posX'] += offset_x
+        token['Transform']['posZ'] += offset_z
+        token['CustomImage']['ImageURL'] = BO_TOKEN_IMAGE
+        save['ObjectStates'].append(token)
+    return len(BO_TOKEN_GUIDS)
 
 
 def main():
@@ -94,6 +124,7 @@ def main():
             walk(obj.get('ContainedObjects', []))
 
     walk(save['ObjectStates'])
+    tokens = add_bo_tokens(save)
     missing = set(SCRIPTS) - found
     if missing:
         sys.exit('Objects not found in the base save: ' + ', '.join(sorted(missing)))
@@ -101,7 +132,7 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(output)), exist_ok=True)
     with open(output, 'w', encoding='utf-8') as f:
         json.dump(save, f, indent=2, ensure_ascii=False)
-    print('Wrote', output, 'with', len(found), 'object scripts and', named, 'named cards')
+    print('Wrote', output, 'with', len(found), 'object scripts and', named, 'named cards and', tokens, 'B&O tokens')
 
 
 if __name__ == '__main__':
