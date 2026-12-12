@@ -6,7 +6,7 @@ Usage:
 
 It copies the base save and replaces the Lua script of each object listed in
 SCRIPTS (by GUID) with the file from scripts/. It also names the unnamed game
-pieces (cards, tokens, decks, zones) and adds the missing B&O station tokens.
+pieces (cards, tokens, decks, zones), adds the missing B&O station tokens and\nthe trains of a 5 player game, and clears the Bank state so a 5 player game starts.
 Everything else (positions, assets, saved state) comes from the base save.
 """
 import json
@@ -62,8 +62,8 @@ OBJECT_NAMES = {
     '054fbf': 'Map',
     '18e8a9': 'Phase Marker',
     'b0820d': 'Round Marker',
-    '92e068': 'Big 4 Station Token',
-    '45a20f': 'Michigan Southern Station Token',
+    '92e068': 'Big 4 Token',
+    '45a20f': 'Michigan Southern Token',
     '91f9d9': 'Steamboat Port Token',
     '590e53': 'Steamboat Corporation Token',
     '0d5d21': 'Meat Packing Token',
@@ -80,11 +80,11 @@ OBJECT_NAMES = {
     '193002': '2 Trains Zone', 'dad55e': '3/5 or 4 Trains Zone', '0fe74f': '4/6 or 5 Trains Zone', '78823b': '6 or 7/8 Trains Zone',
 }
 
-# Corporation tokens, by the last part of their image URL. Tokens on a charter
-# are station tokens; the stacks of 6 in the supply row are the token supply.
+# Corporation tokens (on the charters and in the stacks of the supply row),
+# by the last part of their image URL.
 TOKEN_IMAGES = {
-    '57EFE96AC5E25573EE331C3B96F87A21818398A9': 'BO',
-    '2FB18D0EC4D50EDE4F3699AA62FC2FD58E19DFA3': 'CO',
+    '57EFE96AC5E25573EE331C3B96F87A21818398A9': 'B&O',
+    '2FB18D0EC4D50EDE4F3699AA62FC2FD58E19DFA3': 'C&O',
     'A0976932276D71B60AEAEDBF2B9F62623C6F5B9D': 'ER',
     '09E7FF24CDFBC98CF1D25472656EF34AB3EFCCEF': 'GT',
     '6F555111F73C3330E1F370A051BFD8C49E487329': 'IC',
@@ -101,9 +101,7 @@ def name_for(obj):
         return OBJECT_NAMES[obj['GUID']]
     image = obj.get('CustomImage', {}).get('ImageURL', '').rstrip('/').split('/')[-1]
     if image in TOKEN_IMAGES:
-        if obj.get('Name') == 'Custom_Tile_Stack':
-            return TOKEN_IMAGES[image] + ' Token Supply'
-        return TOKEN_IMAGES[image] + ' Station Token'
+        return TOKEN_IMAGES[image] + ' Token'
     return None
 
 # The published save has no B&O station tokens on the B&O charter (every other
@@ -114,6 +112,19 @@ ERIE_TOKENS = ['30e3b2', 'bc8660', '4104b0', '5e6378']
 BO_TOKEN_GUIDS = ['b0a001', 'b0a002', 'b0a003', 'b0a004']
 BO_TOKEN_IMAGE = ('http://cloud-3.steamusercontent.com/ugc/958592200489866400/'
                   '57EFE96AC5E25573EE331C3B96F87A21818398A9/')
+
+# The published save holds the trains of a 4 player game. A 5 player game has
+# one more 2-train, 3/5-or-4 train and 4/6-or-5 train (the charters print 5-7,
+# 4-6 and 3-5 for 3 to 5 players). The build copies a card of each deck.
+FIVE_PLAYER_TRAINS = {   # deck GUID: (cards in a 5 player game, GUID of the added card)
+    '7b3479': (7, 'f5a002'),   # 2 Trains
+    'a30b56': (6, 'f5a035'),   # 3/5 or 4 Trains
+    '1df6a8': (5, 'f5a046'),   # 4/6 or 5 Trains
+}
+
+# The Bank with no saved state starts a new 5 player game when the save loads,
+# so the published 2 player money and log are dropped.
+BANK = 'b539bd'
 
 SCRIPTS = {
     'b539bd': 'Bank.lua',
@@ -160,6 +171,26 @@ def add_bo_tokens(save):
     return len(BO_TOKEN_GUIDS)
 
 
+def add_five_player_trains(save):
+    """Brings the train decks up to the 5 player counts. Returns how many cards it added."""
+    import copy
+    top = {obj.get('GUID'): obj for obj in save['ObjectStates']}
+    added = 0
+    for deck_guid, (count, new_guid) in FIVE_PLAYER_TRAINS.items():
+        deck = top[deck_guid]
+        cards = deck['ContainedObjects']
+        if len(cards) >= count:
+            continue
+        if len(cards) != count - 1:
+            sys.exit('Deck %s has %d cards, expected %d' % (deck_guid, len(cards), count - 1))
+        card = copy.deepcopy(cards[-1])
+        card['GUID'] = new_guid
+        cards.append(card)
+        deck['DeckIDs'].append(card['CardID'])
+        added += 1
+    return added
+
+
 def main():
     base, output = sys.argv[1], sys.argv[2]
     with open(base, encoding='utf-8') as f:
@@ -171,6 +202,7 @@ def main():
         save['LuaScript'] = f.read()
 
     tokens = add_bo_tokens(save)
+    trains = add_five_player_trains(save)
     found = set()
     named = 0
 
@@ -184,6 +216,8 @@ def main():
                 named += 1
                 if obj.get('CardID') in CARD_DESCRIPTIONS and not obj.get('Description'):
                     obj['Description'] = CARD_DESCRIPTIONS[obj['CardID']]
+            if guid == BANK:
+                obj['LuaScriptState'] = ''
             if guid in SCRIPTS:
                 obj['LuaScript'] = script_for(guid)
                 found.add(guid)
@@ -199,7 +233,7 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(output)), exist_ok=True)
     with open(output, 'w', encoding='utf-8') as f:
         json.dump(save, f, indent=2, ensure_ascii=False)
-    print('Wrote', output, 'with', len(set(SCRIPTS)), 'object scripts,', named, 'named objects and', tokens, 'B&O tokens')
+    print('Wrote', output, 'with', len(set(SCRIPTS)), 'object scripts,', named, 'named objects,', tokens, 'B&O tokens and', trains, 'trains')
 
 
 if __name__ == '__main__':

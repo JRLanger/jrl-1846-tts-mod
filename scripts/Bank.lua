@@ -1,4 +1,4 @@
--- The Bank - JRL 1846 - v0.17
+-- The Bank - JRL 1846 - v0.21
 -- Keeps the money of every seat, company and private, pays dividends,
 -- counts the shares on each board and keeps the game log.
 --
@@ -70,6 +70,11 @@ startingTreasuries = {
   bank    = {[2] = 7000, [3] = 6500, [4] = 7500, [5] = 9000},
   players = {[2] = 600,  [3] = 400,  [4] = 400,  [5] = 400},
 }
+
+-- A table with no saved Bank state (the Workshop save) is not set up yet:
+-- money and log stay empty until someone picks the number of players.
+gameStarted = false
+NOT_STARTED_MESSAGE = 'Select the number of players on the Bank to set up the game'
 
 function isSeat(entity)
   return type(entity) == 'number' and entity >= FIRST_SEAT and entity <= LAST_SEAT
@@ -237,6 +242,7 @@ function onSave()
     gameLog = gameLog,
     independents = independentsForSave(),
     phaseIII = phaseIII,
+    gameStarted = gameStarted,
   })
 end
 
@@ -249,16 +255,19 @@ function onLoad(saved_data)
     gameLog = loaded_data.gameLog or {}
     loadIndependents(loaded_data.independents)
     phaseIII = loaded_data.phaseIII == true
-    broadcastToAll('Save game Loaded')
-    -- Wait one frame so the other boards have created their buttons
-    Wait.frames(function()
-      updateTreasuryLabels()
-      updateLog()
-    end, 1)
+    gameStarted = loaded_data.gameStarted ~= false  -- saves before v0.21 had a game going
+    broadcastToAll(gameStarted and 'Save game Loaded' or NOT_STARTED_MESSAGE)
   else
-    broadcastToAll('No save game found')
-    Wait.frames(function() newGame(2) end, 1)
+    gameStarted = false
+    gameLog = {}
+    broadcastToAll(NOT_STARTED_MESSAGE)
   end
+  -- Wait one frame so the other boards have created their buttons
+  Wait.frames(function()
+    showNewGameConfirmation(false)
+    updateTreasuryLabels()
+    updateLog()
+  end, 1)
   Wait.time(refresh, REFRESH_INTERVAL, -1)
 end
 
@@ -266,7 +275,7 @@ end
 function refresh()
   for _, holder in ipairs(shareHolders()) do syncZone(holder) end
   updateShareCounts()
-  checkIndependents()
+  if gameStarted then checkIndependents() end
   payoutTooltipUpdate()
 end
 
@@ -401,9 +410,18 @@ end
 -- 6. Money transfers
 ----------------------------------------------------------------------------
 
+-- Warns and returns false while no game is set up
+function requireGame(playerColor)
+  if gameStarted then return true end
+  warn(NOT_STARTED_MESSAGE, playerColor)
+  return false
+end
+
 function buttonPressTransfer(obj, playerColor)
   local value = getOperationValue()
-  if value == nil then
+  if not requireGame(playerColor) then
+    return
+  elseif value == nil then
     warn('Type a value greater than $0 first', playerColor)
   elseif not hasTreasury(selected.from) or not hasTreasury(selected.to) then
     warn('Select who pays (FROM) and who receives (TO) first', playerColor)
@@ -525,6 +543,7 @@ function withholdDividends(obj, playerColor) payDividends('withhold', playerColo
 function payDividends(kind, playerColor)
   local runValue = getOperationValue()
   local company = selected.payout
+  if not requireGame(playerColor) then return end
   if not canPayOut(company) then
     warn('Select a company first', playerColor)
     return
@@ -693,6 +712,7 @@ end
 -- Rule 8 and 8.1: unbought independents close; their treasury goes back to the bank.
 function startPhaseIII(parameters)
   local playerColor = parameters and parameters[1]
+  if not requireGame(playerColor) then return end
   if phaseIII then
     warn('Phase III has already started', playerColor)
     return
@@ -904,6 +924,11 @@ pendingPlayerCount = nil
 
 -- Asks for confirmation before resetting the game
 function askNewGame(playerCount)
+  if not gameStarted then
+    -- Nothing to lose yet: set up the game right away
+    newGame(playerCount)
+    return
+  end
   pendingPlayerCount = playerCount
   showNewGameConfirmation(true)
 end
@@ -938,7 +963,7 @@ function showNewGameConfirmation(show)
   if show then
     editBankButton('newGameLabel', {label = 'Start a new ' .. pendingPlayerCount .. ' players game? Money and log will be reset'})
   else
-    editBankButton('newGameLabel', {label = 'Start a New Game'})
+    editBankButton('newGameLabel', {label = gameStarted and 'Start a New Game' or 'Select the number of players to set up the game'})
     pendingPlayerCount = nil
   end
 end
@@ -946,6 +971,8 @@ end
 -- Resets treasury values and sets up a new game
 function newGame(playerCount)
   broadcastToAll('Starting new ' .. playerCount .. ' players game')
+  gameStarted = true
+  showNewGameConfirmation(false)
   gameLog = {}
   insertToLog('Starting new ' .. playerCount .. ' players game')
   for entity = FIRST_SEAT, BANK do

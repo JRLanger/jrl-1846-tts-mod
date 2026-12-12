@@ -96,7 +96,7 @@ local function deck(names)
 end
 
 -- Builds the table: bank, 5 seats, 7 companies, 2 privates, stock market, zones
-local function setupTable()
+local function setupTable(playerCount)
   local world = newWorld()
   local seatGuids = {'dbf0d5', '1bcbb3', '78805b', '3f5103', '28fb48'}
   local seatZones = {'1bcaf0', '90cb08', '91956e', 'fd9fc1', 'f282f1'}
@@ -139,6 +139,8 @@ local function setupTable()
   t.bank, t.env = loadScript('Bank.lua', nil, world)
   world.objects['b539bd'] = t.bank
   t.env.onLoad('')
+  -- A new table is not set up; most tests use a 2 player game.
+  if playerCount ~= 0 then t.env.newGame(playerCount or 2) end
   return t
 end
 
@@ -167,7 +169,51 @@ do -- buttons are created in index order, so editButton hits the right button
   check(#t.bank.buttons == 50, 'bank has 50 buttons, got ' .. #t.bank.buttons)
 end
 
-do -- a new table starts a 2 player game
+do -- a new table (no saved Bank state) waits for the number of players
+  local t = setupTable(0)
+  check(t.env.gameStarted == false, 'game not started')
+  for entity = 1, 15 do
+    check(treasury(t, entity) == 0, 'entity ' .. entity .. ' has $0 before setup, got ' .. treasury(t, entity))
+  end
+  check(#t.env.gameLog == 0, 'log is empty before setup')
+  check(lastMessage(t):find('Select the number of players') ~= nil, 'asks for the number of players, got ' .. tostring(lastMessage(t)))
+  check(label(t.bank, 'newGameLabel'):find('Select the number of players') ~= nil, 'bank label asks for the number of players')
+  transfer(t, 15, 1, '100')
+  check(treasury(t, 1) == 0, 'no transfer before setup')
+  check(lastMessage(t):find('Select the number of players') ~= nil, 'transfer before setup warns')
+  t.env.startPhaseIII({'Red'})
+  check(t.env.phaseIII == false, 'no phase III before setup')
+  local saved = t.env.onSave()
+  check(saved.gameStarted == false, 'save keeps the not started state')
+
+  -- picking 5 players sets up the game at once, with no YES/NO step
+  t.env.buttonPressNewGame5()
+  check(t.env.gameStarted == true, 'game started')
+  for seat = 1, 5 do
+    check(treasury(t, seat) == 400, 'seat ' .. seat .. ' starts with $400, got ' .. treasury(t, seat))
+  end
+  check(treasury(t, 15) == 7000, 'bank has $9000 - 5 x $400 = $7000, got ' .. treasury(t, 15))
+  check(t.env.gameLog[#t.env.gameLog]:find('Starting new 5 players game') ~= nil, 'log starts with the 5 player game')
+  check(#t.env.gameLog == 7, 'log has 7 lines, got ' .. #t.env.gameLog)
+  check(label(t.seats[5], 'moneyLabel') == '$400', 'seat 5 board shows $400')
+  check(label(t.bank, 'newGameLabel') == 'Start a New Game', 'bank label back to Start a New Game')
+
+  -- once started, a new game asks YES/NO again
+  t.env.buttonPressNewGame3()
+  check(t.env.pendingPlayerCount == 3 and treasury(t, 15) == 7000, 'started game asks before resetting')
+  t.env.cancelNewGame()
+end
+
+do -- a save from before v0.21 (no gameStarted field) has a game going
+  local t = setupTable()
+  local saved = t.env.onSave()
+  saved.gameStarted = nil
+  t.env.gameStarted = false
+  t.env.onLoad(saved)
+  check(t.env.gameStarted == true, 'old save loads as started')
+end
+
+do -- a 2 player game
   local t = setupTable()
   check(treasury(t, 1) == 600 and treasury(t, 2) == 600, 'seats 1 and 2 start with $600')
   check(treasury(t, 15) == 5800, 'bank has $5800 after paying players, got ' .. treasury(t, 15))
