@@ -5,8 +5,9 @@ Usage:
   python3 Mod/build.py <base save .json> <output save .json> [save name]
 
 It copies the base save and replaces the Lua script of each object listed in
-SCRIPTS (by GUID) with the file from scripts/. Everything else (positions,
-assets, saved state) comes from the base save.
+SCRIPTS (by GUID) with the file from scripts/. It also names the unnamed game
+pieces (cards, tokens, decks, zones) and adds the missing B&O station tokens.
+Everything else (positions, assets, saved state) comes from the base save.
 """
 import json
 import os
@@ -42,7 +43,68 @@ CARD_NAMES = {
     415: 'Pass 1',
     416: 'Tunnel Blasting Company',
     417: 'Mail Contract',
+    # Train cards (sheet 3) have a different train on each side: face / back.
+    300: '6 or 7/8 Train',
+    301: '4/6 or 5 Train',
+    302: '3/5 or 4 Train',
+    303: '2 Train',
 }
+
+# Hover text for cards whose two sides differ.
+CARD_DESCRIPTIONS = {
+    300: 'Face: 6-train, $800. Back: 7/8-train, $900.',
+    301: 'Face: 4/6-train, $450. Back: 5-train, $500.',
+    302: 'Face: 3/5-train, $160. Back: 4-train, $180.',
+}
+
+# Names for the other unnamed pieces, by GUID. A name the save already has is kept.
+OBJECT_NAMES = {
+    '054fbf': 'Map',
+    '18e8a9': 'Phase Marker',
+    'b0820d': 'Round Marker',
+    '92e068': 'Big 4 Station Token',
+    '45a20f': 'Michigan Southern Station Token',
+    '91f9d9': 'Steamboat Port Token',
+    '590e53': 'Steamboat Corporation Token',
+    '0d5d21': 'Meat Packing Token',
+    'f89b95': 'Meat Packing Token',
+    # Decks
+    '9f6c6c': 'BO Shares', '482be2': 'CO Shares', 'a79b60': 'ER Shares', '1975ad': 'GT Shares',
+    '8b17b5': 'IC Shares', 'bee6e3': 'NY Shares', '81fd22': 'PR Shares',
+    '7b3479': '2 Trains', 'a30b56': '3/5 or 4 Trains', '1df6a8': '4/6 or 5 Trains', 'efb4b9': '6 or 7/8 Trains',
+    # Scripting zones (the Bank finds them by GUID; the names are for people and setup code)
+    '1bcaf0': 'Seat 1 Zone', '90cb08': 'Seat 2 Zone', '91956e': 'Seat 3 Zone', 'fd9fc1': 'Seat 4 Zone', 'f282f1': 'Seat 5 Zone',
+    'ac5e99': 'BO Charter Zone', '15e5d5': 'CO Charter Zone', '3168d5': 'ER Charter Zone', 'b1cba2': 'GT Charter Zone',
+    'a0f3db': 'IC Charter Zone', '2216e5': 'NY Charter Zone', '80566d': 'PR Charter Zone',
+    'dd4497': 'Stock Market Zone',
+    '193002': '2 Trains Zone', 'dad55e': '3/5 or 4 Trains Zone', '0fe74f': '4/6 or 5 Trains Zone', '78823b': '6 or 7/8 Trains Zone',
+}
+
+# Corporation tokens, by the last part of their image URL. Tokens on a charter
+# are station tokens; the stacks of 6 in the supply row are the token supply.
+TOKEN_IMAGES = {
+    '57EFE96AC5E25573EE331C3B96F87A21818398A9': 'BO',
+    '2FB18D0EC4D50EDE4F3699AA62FC2FD58E19DFA3': 'CO',
+    'A0976932276D71B60AEAEDBF2B9F62623C6F5B9D': 'ER',
+    '09E7FF24CDFBC98CF1D25472656EF34AB3EFCCEF': 'GT',
+    '6F555111F73C3330E1F370A051BFD8C49E487329': 'IC',
+    'A1B4BDCDC4FC871E9D8ED30A8A1DE61405E80150': 'NY',
+    'C9A03846589067257E690E5900D0C99D8E533E4F': 'PR',
+}
+
+
+def name_for(obj):
+    """The name the build gives an object, or None to leave it as it is."""
+    if obj.get('CardID') in CARD_NAMES:
+        return CARD_NAMES[obj['CardID']]
+    if obj.get('GUID') in OBJECT_NAMES:
+        return OBJECT_NAMES[obj['GUID']]
+    image = obj.get('CustomImage', {}).get('ImageURL', '').rstrip('/').split('/')[-1]
+    if image in TOKEN_IMAGES:
+        if obj.get('Name') == 'Custom_Tile_Stack':
+            return TOKEN_IMAGES[image] + ' Token Supply'
+        return TOKEN_IMAGES[image] + ' Station Token'
+    return None
 
 # The published save has no B&O station tokens on the B&O charter (every other
 # charter has its tokens). The build copies the Erie tokens, which sit in the
@@ -108,6 +170,7 @@ def main():
     with open(os.path.join(SCRIPTS_DIR, 'Global.lua'), encoding='utf-8') as f:
         save['LuaScript'] = f.read()
 
+    tokens = add_bo_tokens(save)
     found = set()
     named = 0
 
@@ -115,24 +178,28 @@ def main():
         nonlocal named
         for obj in objects:
             guid = obj.get('GUID')
-            if obj.get('CardID') in CARD_NAMES and obj.get('Nickname', '') in ('', CARD_NAMES[obj['CardID']]):
-                obj['Nickname'] = CARD_NAMES[obj['CardID']]
+            name = name_for(obj)
+            if name is not None and obj.get('Nickname', '') in ('', name):
+                obj['Nickname'] = name
                 named += 1
+                if obj.get('CardID') in CARD_DESCRIPTIONS and not obj.get('Description'):
+                    obj['Description'] = CARD_DESCRIPTIONS[obj['CardID']]
             if guid in SCRIPTS:
                 obj['LuaScript'] = script_for(guid)
+                found.add(guid)
+            if guid in OBJECT_NAMES:
                 found.add(guid)
             walk(obj.get('ContainedObjects', []))
 
     walk(save['ObjectStates'])
-    tokens = add_bo_tokens(save)
-    missing = set(SCRIPTS) - found
+    missing = (set(SCRIPTS) | set(OBJECT_NAMES)) - found
     if missing:
         sys.exit('Objects not found in the base save: ' + ', '.join(sorted(missing)))
 
     os.makedirs(os.path.dirname(os.path.abspath(output)), exist_ok=True)
     with open(output, 'w', encoding='utf-8') as f:
         json.dump(save, f, indent=2, ensure_ascii=False)
-    print('Wrote', output, 'with', len(found), 'object scripts and', named, 'named cards and', tokens, 'B&O tokens')
+    print('Wrote', output, 'with', len(set(SCRIPTS)), 'object scripts,', named, 'named objects and', tokens, 'B&O tokens')
 
 
 if __name__ == '__main__':
