@@ -1,7 +1,13 @@
--- Stock Market - JRL 1846 - v0.14
+-- Stock Market - JRL 1846 - v0.15
 
 function onLoad()
   self.createButton(buttonParameters.sharesLabel)
+end
+
+-- '1 PR share', '2 PR shares'
+local function shareText(count, name)
+  if count == 1 then return '1 ' .. name .. ' share' end
+  return count .. ' ' .. name .. ' shares'
 end
 
 -- Called by The Bank when the shares in the market change.
@@ -9,7 +15,7 @@ end
 function setShares(list)
   local label = ''
   for _, item in ipairs(list) do
-    label = label .. item.count .. ' ' .. item.name .. ' shares\n'
+    label = label .. shareText(item.count, item.name) .. '\n'
   end
   if #list > 0 then
     buttonParameters.sharesLabel.position = {0.5, 0.1, 0.99 - 0.02 * #list}

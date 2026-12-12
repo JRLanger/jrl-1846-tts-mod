@@ -222,9 +222,9 @@ do -- share counting, labels pushed only on change, zones follow boards
   table.insert(t.zones[16].cards, card('ER Share'))
   t.world.timers[1]()
   check(t.env.countShares({1, 12}) == 4, 'seat 1 has 4 PR shares')
-  check(label(t.seats[1], 'sharesLabel') == '1 NY shares\n4 PR shares\n', 'seat label: ' .. label(t.seats[1], 'sharesLabel'))
-  check(label(t.companies[12], 'sharesLabel') == '1 shares /', 'PR board shows its own share')
-  check(label(t.market, 'sharesLabel') == '1 ER shares\n', 'market label')
+  check(label(t.seats[1], 'sharesLabel') == '1 NY share\n4 PR shares\n', 'seat label: ' .. label(t.seats[1], 'sharesLabel'))
+  check(label(t.companies[12], 'sharesLabel') == '1 share /', 'PR board shows its own share, singular')
+  check(label(t.market, 'sharesLabel') == '1 ER share\n', 'market label, singular')
   local calls = #t.seats[1].calls
   local moves = t.zones[1].moves
   t.world.timers[1]()
@@ -233,6 +233,9 @@ do -- share counting, labels pushed only on change, zones follow boards
   t.seats[1].position = vec(5, 1, 5)
   t.world.timers[1]()
   check(t.zones[1].moves == moves + 1, 'zone follows a moved board')
+  table.insert(t.zones[12].cards, card('PR Share'))
+  t.world.timers[1]()
+  check(label(t.companies[12], 'sharesLabel') == '2 shares /', 'PR board plural')
 end
 
 do -- payouts and tooltips
@@ -241,7 +244,11 @@ do -- payouts and tooltips
   table.insert(t.zones[2].cards, card('NY Share'))                -- seat 2: 1 NY
   table.insert(t.zones[11].cards, deck({'NY Share', 'NY Share'})) -- NY owns 2
   t.world.timers[1]()
-  t.env.buttonPressPayoutCompany(); t.env.entityButtonPress11()
+  check(label(t.bank, 'buttonPayoutCompany') == 'COMPANY:', 'empty payout slot says COMPANY:')
+  t.env.buttonPressPayoutCompany()
+  check(label(t.bank, 'buttonPayoutCompany') == 'SELECT\nCOMPANY:', 'waiting payout slot')
+  t.env.entityButtonPress11()
+  check(label(t.bank, 'buttonPayoutCompany') == 'NY', 'selected payout company')
   type(t, '150')
   local full = t.bank.buttons[t.env.buttonParameters.payFullButton.index + 1].tooltip
   check(full:find('NY will be paid %$30') ~= nil and full:find('PR') == nil, 'full tooltip names NY, not PR: ' .. full)

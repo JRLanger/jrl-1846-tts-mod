@@ -1,4 +1,4 @@
--- Player board (Seat {{N}}) - JRL 1846 - v0.14
+-- Player board (Seat {{N}}) - JRL 1846 - v0.15
 -- The build script replaces {{N}} with the seat number.
 
 function onSave() --Runs every time the game creates an undo/redo point or a save
@@ -18,12 +18,18 @@ function onLoad(saved_data) --Runs on load or on undo/redo being used
   for _, parameters in ipairs(ordered) do self.createButton(parameters) end
 end
 
+-- '1 PR share', '2 PR shares'
+local function shareText(count, name)
+  if count == 1 then return '1 ' .. name .. ' share' end
+  return count .. ' ' .. name .. ' shares'
+end
+
 -- Called by The Bank when the shares on this board change.
 -- list is {{name = 'PR', count = 3}, ...}, only companies with shares.
 function setShares(list)
   local label = ''
   for _, item in ipairs(list) do
-    label = label .. item.count .. ' ' .. item.name .. ' shares\n'
+    label = label .. shareText(item.count, item.name) .. '\n'
   end
   if #list > 0 then
     buttonParameters.sharesLabel.position = {1.15, 0.1, -0.60 + 0.05 * #list}

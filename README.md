@@ -15,8 +15,11 @@ Os scripts Lua do mod ficam em `scripts/`. Edite estes arquivos, não os saves.
 ## Gerar um save
 
 ```bash
-python3 Mod/build.py "Save Games/0.13 - Bugfixes e desempenho/TS_Save_4.json" "Save Games/0.14 - Codigo reorganizado/TS_Save_4.json" "JRL - 1846"
+python3 Mod/build.py "Save Games/Publicado 2018-10-15 (Workshop 1539180846)/1539180846.json" "Save Games/0.15 - Base publicada/TS_Save_4.json" "1846 - The Race for the Midwest"
 ```
+
+O mod está publicado no Steam Workshop como "1846 - The Race for the Midwest" (item 1539180846).
+Use como base o save dessa publicação, guardado em `Save Games/` (fora deste repositório).
 
 O build copia o save base e troca só os scripts. Posições, assets e estado salvo vêm do save base.
 Para jogar, gere o `.json` direto na pasta de saves do TTS. No Mac ela é `~/Library/Tabletop Simulator/Saves`; no Windows, `Documents/My Games/Tabletop Simulator/Saves`.

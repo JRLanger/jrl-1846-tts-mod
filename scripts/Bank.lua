@@ -1,4 +1,4 @@
--- The Bank - JRL 1846 - v0.14
+-- The Bank - JRL 1846 - v0.15
 -- Keeps the money of every seat, company and private, pays dividends,
 -- counts the shares on each board and keeps the game log.
 --
@@ -17,6 +17,8 @@
 -- TODO Add certificate limits to Player boards
 -- TODO Add scripted Train Limits and Draft setup
 -- TODO Cancel selection process if anything else is clicked
+-- TODO Highlight (maybe a blinking effect with color and timers) the selected To/From/PayoutCompany or Entity and cancel the selection after a timer
+-- TODO When selecting the payout company clear transfer from/to and vice-versa
 
 ----------------------------------------------------------------------------
 -- 1. Entities and rules data
@@ -158,7 +160,7 @@ addButton('prevLogPageLabel', {label = '<', position = {0.28, 0.1, 0.8}, font_si
 addButton('logPageLabel', {position = {0.55, 0.1, 0.8}})
 
 -- Dividends
-addButton('buttonPayoutCompany', {label = 'SELECT\nCOMPANY', click_function = 'buttonPressPayoutCompany', position = {-0.93, 0.1, 1.34}, width = 1000, height = 400, font_size = 120})
+addButton('buttonPayoutCompany', {label = 'COMPANY:', click_function = 'buttonPressPayoutCompany', position = {-0.93, 0.1, 1.34}, width = 1000, height = 400, font_size = 120})
 addButton('payFullButton', {label = 'PAY FULL', click_function = 'payFullDividends', position = {-0.31, 0.1, 1.34}, width = 1000, height = 400})
 addButton('payHalfButton', {label = 'PAY HALF', click_function = 'payHalfDividends', position = {0.31, 0.1, 1.34}, width = 1000, height = 400})
 addButton('WithholdButton', {label = 'WITHHOLD', click_function = 'withholdDividends', position = {0.93, 0.1, 1.34}, width = 1000, height = 400})
@@ -301,7 +303,7 @@ end
 local slots = {
   from    = {button = 'buttonFrom',          empty = 'FROM:',           waiting = 'SELECT WHO FROM', prefix = 'FROM:\n'},
   to      = {button = 'buttonTo',            empty = 'TO:',             waiting = 'SELECT WHO TO',   prefix = 'TO:\n'},
-  payout  = {button = 'buttonPayoutCompany', empty = 'SELECT\nCOMPANY', waiting = 'SELECT\nCOMPANY', prefix = ''},
+  payout  = {button = 'buttonPayoutCompany', empty = 'COMPANY:',        waiting = 'SELECT\nCOMPANY:', prefix = ''},
 }
 selected = {from = 0, to = 0, payout = 0}
 

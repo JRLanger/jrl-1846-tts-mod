@@ -1,4 +1,4 @@
--- Private company board (Big 4, Michigan Southern) - JRL 1846 - v0.14
+-- Private company board (Big 4, Michigan Southern) - JRL 1846 - v0.15
 -- The build script replaces {{NAME}} with the private's name.
 
 function onLoad()

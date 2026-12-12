@@ -1,4 +1,4 @@
--- Company charter (BO, CO, ER, GT, IC, NY, PR) - JRL 1846 - v0.14
+-- Company charter (BO, CO, ER, GT, IC, NY, PR) - JRL 1846 - v0.15
 -- The same script runs on all seven company boards.
 
 function onLoad()
@@ -15,7 +15,8 @@ end
 -- list is {{name = 'PR', count = 2}} or {} when the company owns none.
 function setShares(list)
   if #list > 0 then
-    buttonParameters.sharesLabel.label = list[1].count .. ' shares /'
+    local count = list[1].count
+    buttonParameters.sharesLabel.label = count .. (count == 1 and ' share /' or ' shares /')
     buttonParameters.moneyLabel.position = {1, 0.1, -0.4}
   else
     buttonParameters.sharesLabel.label = ''
