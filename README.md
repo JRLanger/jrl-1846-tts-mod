@@ -6,7 +6,7 @@ Os scripts Lua do mod ficam em `scripts/`. Edite estes arquivos, não os saves.
 |---|---|
 | `Bank.lua` | The Bank (`b539bd`): caixa, transferências, dividendos, log, contagem de ações |
 | `Seat.lua` | Seat 1–5 (`{{N}}` vira o número do assento no build) |
-| `Company.lua` | BO, CO, ER, GT, IC, NY, PR |
+| `Company.lua` | B&O, C&O, ER, GT, IC, NY, PR |
 | `StockMarket.lua` | Stock Market |
 | `Private.lua` | Big 4 e Michigan Southern (`{{NAME}}` vira o nome no build) |
 | `Global.lua` | vazio de propósito: a lógica fica no The Bank |
@@ -15,7 +15,7 @@ Os scripts Lua do mod ficam em `scripts/`. Edite estes arquivos, não os saves.
 ## Gerar um save
 
 ```bash
-python3 Mod/build.py "Save Games/Publicado 2018-10-15 (Workshop 1539180846)/1539180846.json" "Save Games/0.21 - Jogo nao iniciado/TS_Save_4.json" "1846 - The Race for the Midwest"
+python3 Mod/build.py "Save Games/Publicado 2018-10-15 (Workshop 1539180846)/1539180846.json" "Save Games/0.22 - Nomes B&O e C&O/TS_Save_4.json" "1846 - The Race for the Midwest"
 ```
 
 O mod está publicado no Steam Workshop como "1846 - The Race for the Midwest" (item 1539180846).

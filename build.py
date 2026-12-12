@@ -69,12 +69,12 @@ OBJECT_NAMES = {
     '0d5d21': 'Meat Packing Token',
     'f89b95': 'Meat Packing Token',
     # Decks
-    '9f6c6c': 'BO Shares', '482be2': 'CO Shares', 'a79b60': 'ER Shares', '1975ad': 'GT Shares',
+    '9f6c6c': 'B&O Shares', '482be2': 'C&O Shares', 'a79b60': 'ER Shares', '1975ad': 'GT Shares',
     '8b17b5': 'IC Shares', 'bee6e3': 'NY Shares', '81fd22': 'PR Shares',
     '7b3479': '2 Trains', 'a30b56': '3/5 or 4 Trains', '1df6a8': '4/6 or 5 Trains', 'efb4b9': '6 or 7/8 Trains',
     # Scripting zones (the Bank finds them by GUID; the names are for people and setup code)
     '1bcaf0': 'Seat 1 Zone', '90cb08': 'Seat 2 Zone', '91956e': 'Seat 3 Zone', 'fd9fc1': 'Seat 4 Zone', 'f282f1': 'Seat 5 Zone',
-    'ac5e99': 'BO Charter Zone', '15e5d5': 'CO Charter Zone', '3168d5': 'ER Charter Zone', 'b1cba2': 'GT Charter Zone',
+    'ac5e99': 'B&O Charter Zone', '15e5d5': 'C&O Charter Zone', '3168d5': 'ER Charter Zone', 'b1cba2': 'GT Charter Zone',
     'a0f3db': 'IC Charter Zone', '2216e5': 'NY Charter Zone', '80566d': 'PR Charter Zone',
     'dd4497': 'Stock Market Zone',
     '193002': '2 Trains Zone', 'dad55e': '3/5 or 4 Trains Zone', '0fe74f': '4/6 or 5 Trains Zone', '78823b': '6 or 7/8 Trains Zone',
@@ -93,8 +93,18 @@ TOKEN_IMAGES = {
 }
 
 
+# Names in the published save that the build replaces: B&O and C&O get their
+# ampersand. The Bank matches share cards by these exact names.
+RENAMES = {
+    'BO': 'B&O', 'BO Share': 'B&O Share', 'BO President Share': 'B&O President Share',
+    'CO': 'C&O', 'CO Share': 'C&O Share', 'CO President Share': 'C&O President Share',
+}
+
+
 def name_for(obj):
     """The name the build gives an object, or None to leave it as it is."""
+    if obj.get('Nickname') in RENAMES:
+        return RENAMES[obj['Nickname']]
     if obj.get('CardID') in CARD_NAMES:
         return CARD_NAMES[obj['CardID']]
     if obj.get('GUID') in OBJECT_NAMES:
@@ -211,7 +221,7 @@ def main():
         for obj in objects:
             guid = obj.get('GUID')
             name = name_for(obj)
-            if name is not None and obj.get('Nickname', '') in ('', name):
+            if name is not None and (obj.get('Nickname', '') in ('', name) or obj.get('Nickname') in RENAMES):
                 obj['Nickname'] = name
                 named += 1
                 if obj.get('CardID') in CARD_DESCRIPTIONS and not obj.get('Description'):

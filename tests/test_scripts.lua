@@ -213,6 +213,24 @@ do -- a save from before v0.21 (no gameStarted field) has a game going
   check(t.env.gameStarted == true, 'old save loads as started')
 end
 
+do -- B&O and C&O: shares counted by the new names; an old save with BO/CO keeps its money
+  local t = setupTable()
+  table.insert(t.zones[1].cards, card('B&O President Share'))
+  table.insert(t.zones[1].cards, deck({'B&O Share', 'C&O Share'}))
+  check(t.env.countSharesNow(1, 6) == 3, 'seat 1 has 3 B&O shares, got ' .. t.env.countSharesNow(1, 6))
+  check(t.env.countSharesNow(1, 7) == 1, 'seat 1 has 1 C&O share, got ' .. t.env.countSharesNow(1, 7))
+
+  local legacy = {gameStarted = true, gameLog = {}, gameEntities = {}}
+  for entity = 1, 16 do
+    legacy.gameEntities[entity] = {name = t.env.gameEntities[entity].name, treasury = entity * 10}
+  end
+  legacy.gameEntities[6].name, legacy.gameEntities[7].name = 'BO', 'CO'
+  t.env.onLoad(legacy)
+  check(t.env.gameEntities[6].name == 'B&O' and t.env.gameEntities[7].name == 'C&O', 'old save gets the new names')
+  check(t.env.gameEntities[6].treasury == 60 and t.env.gameEntities[15].treasury == 150, 'old save keeps its money')
+  check(t.env.gameEntities[6].zone == 'ac5e99', 'zones come from the script')
+end
+
 do -- a 2 player game
   local t = setupTable()
   check(treasury(t, 1) == 600 and treasury(t, 2) == 600, 'seats 1 and 2 start with $600')

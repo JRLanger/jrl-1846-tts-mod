@@ -1,4 +1,4 @@
--- The Bank - JRL 1846 - v0.21
+-- The Bank - JRL 1846 - v0.22
 -- Keeps the money of every seat, company and private, pays dividends,
 -- counts the shares on each board and keeps the game log.
 --
@@ -53,8 +53,8 @@ gameEntities = {
   [3]  = {name = 'Seat 3', treasury = 0, board = '78805b', zone = '91956e', color = WHITE, font_color = BLACK},
   [4]  = {name = 'Seat 4', treasury = 0, board = '3f5103', zone = 'fd9fc1', color = WHITE, font_color = BLACK},
   [5]  = {name = 'Seat 5', treasury = 0, board = '28fb48', zone = 'f282f1', color = WHITE, font_color = BLACK},
-  [6]  = {name = 'BO', treasury = 0, board = '69f0bf', zone = 'ac5e99', color = {0.13, 0.34, 0.68},          font_color = WHITE},
-  [7]  = {name = 'CO', treasury = 0, board = '5c9deb', zone = '15e5d5', color = {153/255, 222/255, 249/255}, font_color = BLACK},
+  [6]  = {name = 'B&O',treasury = 0, board = '69f0bf', zone = 'ac5e99', color = {0.13, 0.34, 0.68},          font_color = WHITE},
+  [7]  = {name = 'C&O',treasury = 0, board = '5c9deb', zone = '15e5d5', color = {153/255, 222/255, 249/255}, font_color = BLACK},
   [8]  = {name = 'ER', treasury = 0, board = '755642', zone = '3168d5', color = {255/255, 212/255, 18/255},  font_color = BLACK},
   [9]  = {name = 'GT', treasury = 0, board = 'e229e0', zone = 'b1cba2', color = {244/255, 114/255, 22/255},  font_color = BLACK},
   [10] = {name = 'IC', treasury = 0, board = '12f343', zone = 'a0f3db', color = {54/255, 119/255, 60/255},   font_color = WHITE},
@@ -251,7 +251,14 @@ function onLoad(saved_data)
   resetOperations()
   if saved_data ~= nil and saved_data ~= '' then
     local loaded_data = JSON.decode(saved_data)
-    gameEntities = loaded_data.gameEntities
+    -- Only the money comes from the save: names, boards, zones and colors come
+    -- from this script, so a renamed company (BO -> B&O in v0.22) still works.
+    for key, saved in pairs(loaded_data.gameEntities or {}) do
+      local entity = gameEntities[tonumber(key)]
+      if entity ~= nil and saved.treasury ~= nil then
+        entity.treasury = saved.treasury
+      end
+    end
     gameLog = loaded_data.gameLog or {}
     loadIndependents(loaded_data.independents)
     phaseIII = loaded_data.phaseIII == true
