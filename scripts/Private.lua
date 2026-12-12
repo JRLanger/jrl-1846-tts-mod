@@ -1,4 +1,4 @@
--- Independent railroad board (Big 4, Michigan Southern) - JRL 1846 - v0.18
+-- Independent railroad board (Big 4, Michigan Southern) - JRL 1846 - v0.22
 -- The build script replaces {{NAME}} with the railroad's name.
 
 BANK_GUID = 'b539bd'
@@ -10,11 +10,32 @@ CONFIRM_SECONDS = 4
 LIGHT_GREY = {230/255, 230/255, 230/255}
 CONFIRM_RED = {170/255, 0, 0}
 BUTTON_SCALE = 0.28 * 2.73 / 3.11
+DISABLED_GREY = {150/255, 150/255, 150/255}
+
+-- The Bank turns the PHASE III button off until the game is set up
+phaseEnabled = true
+
+-- The parameters a button is drawn with now: a disabled PHASE III button has
+-- no size (no background, no clicks) and grey text
+local function shownButton(name)
+  local button = buttonParameters[name]
+  if name ~= 'phaseButton' or phaseEnabled then return button end
+  local shown = {}
+  for key, value in pairs(button) do shown[key] = value end
+  shown.width, shown.height, shown.font_color = 0, 0, DISABLED_GREY
+  return shown
+end
 
 function onLoad()
   for _, name in ipairs({'nameLabel', 'moneyLabel', 'statusLabel', 'phaseButton'}) do
-    self.createButton(buttonParameters[name])
+    self.createButton(shownButton(name))
   end
+end
+
+-- Called by The Bank: false until the game is set up
+function setEnabled(value)
+  phaseEnabled = value[1] == true
+  self.editButton(shownButton('phaseButton'))
 end
 
 -- Called by The Bank when the treasury changes
@@ -39,10 +60,11 @@ local function showPhaseButton(confirm)
   else
     button.label, button.color, button.font_color, button.font_size = 'PHASE III', LIGHT_GREY, {0, 0, 0}, 150
   end
-  self.editButton(button)
+  self.editButton(shownButton('phaseButton'))
 end
 
 function phaseButtonClick(obj, playerColor)
+  if not phaseEnabled then return end
   if not confirming then
     confirming = true
     showPhaseButton(true)

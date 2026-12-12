@@ -200,9 +200,30 @@ end
 addButton('confirmNewGameYes', {click_function = 'confirmNewGame', position = {-0.62, 0.1, 2.15}, font_size = 200, color = {170/255, 0, 0}, font_color = WHITE})
 addButton('confirmNewGameNo', {click_function = 'cancelNewGame', position = {0.62, 0.1, 2.15}, font_size = 200})
 
+-- Buttons that work before the game is set up. TTS buttons have no disabled
+-- state, so the others are shown disabled: no size (no background, no clicks)
+-- and grey text. buttonParameters keeps their real look for later.
+local ALWAYS_ON = {
+  bankLabel = true, bankTreasuryLabel = true, gameLogLabel = true, logPageLabel = true,
+  nextLogPageButton = true, prevLogPageButton = true, nextLogPageLabel = true, prevLogPageLabel = true,
+  newGameLabel = true, confirmNewGameYes = true, confirmNewGameNo = true,
+  buttonPressNewGame2 = true, buttonPressNewGame3 = true, buttonPressNewGame4 = true, buttonPressNewGame5 = true,
+}
+DISABLED_GREY = {150/255, 150/255, 150/255}
+
+-- The parameters a button is drawn with now
+function shownButton(name)
+  local button = buttonParameters[name]
+  if gameStarted or ALWAYS_ON[name] then return button end
+  local shown = {}
+  for key, value in pairs(button) do shown[key] = value end
+  shown.width, shown.height, shown.font_color = 0, 0, DISABLED_GREY
+  return shown
+end
+
 function createBankButtons()
   for _, name in ipairs(buttonOrder) do
-    self.createButton(buttonParameters[name])
+    self.createButton(shownButton(name))
   end
 end
 
@@ -210,7 +231,19 @@ end
 function editBankButton(name, changes)
   local button = buttonParameters[name]
   for key, value in pairs(changes or {}) do button[key] = value end
-  self.editButton(button)
+  self.editButton(shownButton(name))
+end
+
+-- Redraws every button, and the PHASE III buttons of the independents,
+-- after the game is set up or loaded
+function showGameButtons()
+  for _, name in ipairs(buttonOrder) do
+    if not ALWAYS_ON[name] then self.editButton(shownButton(name)) end
+  end
+  for independent in pairs(INDEPENDENT_CARDS) do
+    local board = getObjectFromGUID(gameEntities[independent].board)
+    if board ~= nil then board.call('setEnabled', {gameStarted}) end
+  end
 end
 
 -- This only exists to avoid getting an error msg when clicking buttons that only function as labels
@@ -271,6 +304,7 @@ function onLoad(saved_data)
   end
   -- Wait one frame so the other boards have created their buttons
   Wait.frames(function()
+    showGameButtons()
     showNewGameConfirmation(false)
     updateTreasuryLabels()
     updateLog()
@@ -979,6 +1013,7 @@ end
 function newGame(playerCount)
   broadcastToAll('Starting new ' .. playerCount .. ' players game')
   gameStarted = true
+  showGameButtons()
   showNewGameConfirmation(false)
   gameLog = {}
   insertToLog('Starting new ' .. playerCount .. ' players game')

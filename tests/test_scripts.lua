@@ -147,6 +147,7 @@ end
 local function treasury(t, entity) return t.env.gameEntities[entity].treasury end
 local function label(obj, name) return obj.buttons[obj.env.buttonParameters[name].index + 1].label end
 local function type(t, digits) for d in digits:gmatch('%d') do t.env['keypadButtonPress' .. d]() end end
+local function button(obj, name) return obj.buttons[obj.env.buttonParameters[name].index + 1] end
 local function lastMessage(t) return t.world.messages[#t.world.messages] end
 
 local function transfer(t, from, to, digits)
@@ -178,6 +179,18 @@ do -- a new table (no saved Bank state) waits for the number of players
   check(#t.env.gameLog == 0, 'log is empty before setup')
   check(lastMessage(t):find('Select the number of players') ~= nil, 'asks for the number of players, got ' .. tostring(lastMessage(t)))
   check(label(t.bank, 'newGameLabel'):find('Select the number of players') ~= nil, 'bank label asks for the number of players')
+  for _, name in ipairs({'entityButton6', 'transferButton', 'b5', 'bclear', 'payFullButton', 'buttonPayoutCompany', 'operationValueLabel'}) do
+    check(button(t.bank, name).width == 0 and button(t.bank, name).height == 0, name .. ' has no size before setup')
+    check(button(t.bank, name).font_color[1] == t.env.DISABLED_GREY[1], name .. ' has grey text before setup')
+  end
+  check(button(t.bank, 'entityButton6').label == 'B&O', 'disabled buttons keep their text')
+  check(button(t.bank, 'buttonPressNewGame5').width == 1000, 'player count buttons work before setup')
+  check(t.env.buttonParameters.transferButton.width == 1300, 'the real button size is kept')
+  for _, private in pairs(t.privates) do
+    check(button(private, 'phaseButton').width == 0, 'PHASE III button off before setup')
+    private.env.phaseButtonClick(nil, 'Red')
+    check(private.env.buttonParameters.phaseButton.label == 'PHASE III', 'PHASE III click does nothing before setup')
+  end
   transfer(t, 15, 1, '100')
   check(treasury(t, 1) == 0, 'no transfer before setup')
   check(lastMessage(t):find('Select the number of players') ~= nil, 'transfer before setup warns')
@@ -197,6 +210,12 @@ do -- a new table (no saved Bank state) waits for the number of players
   check(#t.env.gameLog == 7, 'log has 7 lines, got ' .. #t.env.gameLog)
   check(label(t.seats[5], 'moneyLabel') == '$400', 'seat 5 board shows $400')
   check(label(t.bank, 'newGameLabel') == 'Start a New Game', 'bank label back to Start a New Game')
+  check(button(t.bank, 'entityButton6').width == 920 and button(t.bank, 'transferButton').width == 1300, 'buttons back to their size')
+  check(button(t.bank, 'entityButton6').font_color == t.env.WHITE, 'B&O button text back to white')
+  check(button(t.bank, 'b5').font_color == t.env.BLACK, 'keypad text back to black')
+  for _, private in pairs(t.privates) do
+    check(button(private, 'phaseButton').width == 1000, 'PHASE III button on after setup')
+  end
 
   -- once started, a new game asks YES/NO again
   t.env.buttonPressNewGame3()
