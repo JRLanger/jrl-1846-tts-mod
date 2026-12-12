@@ -21,6 +21,29 @@ CABINETS = ['3dcbdd', '7d257b', '2fa11f', '390971', 'e2b080', 'b1ab11']
 
 PRIVATES = {'231f80': 'Big 4', '36b3f7': 'Michigan Southern'}
 
+# Names for the private company cards, by CardID (sheet 4 of the save).
+# TTS shows the name on hover, and the Bank finds Big 4 and Michigan Southern by it.
+CARD_NAMES = {
+    400: 'Steamboat Company',
+    401: 'Meat Packing Company',
+    402: 'Michigan Southern 2-train',
+    403: 'Michigan Southern',
+    404: 'Big 4 2-train',
+    405: 'Big 4',
+    406: 'Chicago and Western Indiana',
+    407: 'Lake Shore Line',
+    408: 'Ohio & Indiana',
+    409: 'Michigan Central',
+    410: 'Priority Deal',
+    411: 'Pass 5',
+    412: 'Pass 4',
+    413: 'Pass 3',
+    414: 'Pass 2',
+    415: 'Pass 1',
+    416: 'Tunnel Blasting Company',
+    417: 'Mail Contract',
+}
+
 SCRIPTS = {
     'b539bd': 'Bank.lua',
     '98515e': 'StockMarket.lua',
@@ -56,10 +79,15 @@ def main():
         save['LuaScript'] = f.read()
 
     found = set()
+    named = 0
 
     def walk(objects):
+        nonlocal named
         for obj in objects:
             guid = obj.get('GUID')
+            if obj.get('CardID') in CARD_NAMES and obj.get('Nickname', '') in ('', CARD_NAMES[obj['CardID']]):
+                obj['Nickname'] = CARD_NAMES[obj['CardID']]
+                named += 1
             if guid in SCRIPTS:
                 obj['LuaScript'] = script_for(guid)
                 found.add(guid)
@@ -73,7 +101,7 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(output)), exist_ok=True)
     with open(output, 'w', encoding='utf-8') as f:
         json.dump(save, f, indent=2, ensure_ascii=False)
-    print('Wrote', output, 'with', len(found), 'object scripts')
+    print('Wrote', output, 'with', len(found), 'object scripts and', named, 'named cards')
 
 
 if __name__ == '__main__':

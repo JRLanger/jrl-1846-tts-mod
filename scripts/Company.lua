@@ -1,4 +1,4 @@
--- Company charter (BO, CO, ER, GT, IC, NY, PR) - JRL 1846 - v0.15
+-- Company charter (BO, CO, ER, GT, IC, NY, PR) - JRL 1846 - v0.16
 -- The same script runs on all seven company boards.
 
 function onLoad()

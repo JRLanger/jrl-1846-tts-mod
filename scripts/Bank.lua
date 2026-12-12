@@ -1,4 +1,4 @@
--- The Bank - JRL 1846 - v0.15
+-- The Bank - JRL 1846 - v0.16
 -- Keeps the money of every seat, company and private, pays dividends,
 -- counts the shares on each board and keeps the game log.
 --
@@ -30,6 +30,11 @@ FIRST_COMPANY, LAST_COMPANY = 6, 12
 FIRST_PRIVATE, LAST_PRIVATE = 13, 14
 BANK = 15
 STOCK_MARKET = 16
+
+-- Independent railroads: privates that run like small corporations and split
+-- their revenue 50/50 with their owner (rule 6.72). These are the names of
+-- their private cards, used to find who owns them.
+INDEPENDENT_CARDS = {[13] = 'Big 4', [14] = 'Michigan Southern'}
 
 REFRESH_INTERVAL = 0.5 -- seconds between share counts, zone moves and tooltip updates
 MAX_DIGITS = 5         -- longest value the keypad accepts
@@ -68,6 +73,15 @@ end
 
 function isCompany(entity)
   return type(entity) == 'number' and entity >= FIRST_COMPANY and entity <= LAST_COMPANY
+end
+
+function isIndependent(entity)
+  return INDEPENDENT_CARDS[entity] ~= nil
+end
+
+-- Corporations and independent railroads can pay out revenue
+function canPayOut(entity)
+  return isCompany(entity) or isIndependent(entity)
 end
 
 -- Seats, companies, privates and the bank have a treasury
@@ -210,6 +224,7 @@ end
 shareCounts = {}       -- shareCounts[holder][company] = number of shares
 lastSharesPushed = {}  -- last share label sent to each board, to skip unchanged updates
 lastTooltips = {}      -- last payout tooltips, to skip unchanged updates
+privateOwners = {}     -- privateOwners[independent] = seat or company holding its card
 gameLog = {}
 
 function onSave()
@@ -355,7 +370,7 @@ function selectEntity(entity)
     slot = 'from'
   elseif selected.to == -1 then
     slot = 'to'
-  elseif selected.payout == -1 and isCompany(entity) then
+  elseif selected.payout == -1 and canPayOut(entity) then
     slot = 'payout'
   end
 
@@ -437,7 +452,19 @@ function payoutTooltipUpdate()
   local runValue = getOperationValue()
   local company = selected.payout
   local full, half, withhold = '', '', ''
-  if isCompany(company) and runValue ~= nil and shareCounts[FIRST_SEAT] ~= nil then
+  if isIndependent(company) and runValue ~= nil then
+    local name = gameEntities[company].name
+    local note = name .. ' is an independent railroad: its revenue is always split 50/50 (use PAY HALF)'
+    local owner = privateOwners[company]
+    full, withhold = note, note
+    if owner == nil then
+      half = 'Nobody owns ' .. name .. ' yet'
+    elseif not isSeat(owner) then
+      half = name .. ' belongs to ' .. gameEntities[owner].name
+    else
+      half = gameEntities[owner].name .. ' will be paid $' .. runValue / 2 .. '\n' .. name .. ' will keep $' .. runValue / 2
+    end
+  elseif isCompany(company) and runValue ~= nil and shareCounts[FIRST_SEAT] ~= nil then
     local companyName = gameEntities[company].name
     local perShareFull = payoutValues('payfull', runValue)
     local perShareHalf, retained = payoutValues('payhalf', runValue)
@@ -481,12 +508,16 @@ function withholdDividends(obj, playerColor) payDividends('withhold', playerColo
 function payDividends(kind, playerColor)
   local runValue = getOperationValue()
   local company = selected.payout
-  if not isCompany(company) then
+  if not canPayOut(company) then
     warn('Select a company first', playerColor)
     return
   end
   if runValue == nil then
     warn('Type the run value first', playerColor)
+    return
+  end
+  if isIndependent(company) then
+    payIndependent(company, kind, runValue, playerColor)
     return
   end
 
@@ -496,6 +527,29 @@ function payDividends(kind, playerColor)
     transferFunds(countSharesNow(seat, company) * perShare, seat, BANK)
   end
   transferFunds(retained + countSharesNow(company, company) * perShare, company, BANK)
+  resetOperations()
+  payoutTooltipUpdate()
+end
+
+-- An independent railroad splits its revenue 50/50, with no rounding,
+-- between its owner and its own treasury (rule 6.72). It cannot withhold.
+function payIndependent(independent, kind, runValue, playerColor)
+  local name = gameEntities[independent].name
+  if kind ~= 'payhalf' then
+    warn(name .. ' is an independent railroad: its revenue is always split 50/50. Use PAY HALF', playerColor)
+    return
+  end
+  local owner = findPrivateOwnerNow(independent)
+  if owner == nil then
+    warn('Nobody owns ' .. name .. ': put its private card on a player board', playerColor)
+    return
+  end
+  if not isSeat(owner) then
+    warn(name .. ' belongs to ' .. gameEntities[owner].name .. ': its train now runs for that corporation', playerColor)
+    return
+  end
+  transferFunds(runValue / 2, owner, BANK)
+  transferFunds(runValue / 2, independent, BANK)
   resetOperations()
   payoutTooltipUpdate()
 end
@@ -572,31 +626,45 @@ function shareOfCard(cardName, company)
   return 0
 end
 
--- Counts the shares of every company in the zone of one holder
-function scanZone(holder)
-  local counts = {}
-  for company = FIRST_COMPANY, LAST_COMPANY do counts[company] = 0 end
+-- Calls fn with the name of every card in the zone of one holder (loose or in a deck)
+local function forEachCardName(holder, fn)
   local zone = getObjectFromGUID(gameEntities[holder].zone or '')
-  if zone == nil then return counts end
+  if zone == nil then return end
+  for _, object in ipairs(zone.getObjects()) do
+    if object.type == 'Card' then
+      fn(object.getName())
+    elseif object.type == 'Deck' then
+      for _, card in ipairs(object.getObjects()) do fn(card.name) end
+    end
+  end
+end
 
-  local function add(cardName)
+-- Counts the shares of every company in the zone of one holder.
+-- Also returns the set of card names found, to locate private cards.
+function scanZone(holder)
+  local counts, names = {}, {}
+  for company = FIRST_COMPANY, LAST_COMPANY do counts[company] = 0 end
+  forEachCardName(holder, function(cardName)
+    names[cardName] = true
     for company = FIRST_COMPANY, LAST_COMPANY do
       counts[company] = counts[company] + shareOfCard(cardName, company)
     end
-  end
+  end)
+  return counts, names
+end
 
-  for _, object in ipairs(zone.getObjects()) do
-    if object.type == 'Card' then
-      add(object.getName())
-    elseif object.type == 'Deck' then
-      for _, card in ipairs(object.getObjects()) do add(card.name) end
-    end
+-- The seat or corporation that holds the private card of an independent railroad, or nil
+function findPrivateOwnerNow(independent)
+  for holder = FIRST_SEAT, LAST_COMPANY do
+    local _, names = scanZone(holder)
+    if names[INDEPENDENT_CARDS[independent]] then return holder end
   end
-  return counts
+  return nil
 end
 
 function countSharesNow(holder, company)
-  return scanZone(holder)[company]
+  local counts = scanZone(holder)
+  return counts[company]
 end
 
 -- Number of shares of a company on a board, from the last refresh.
@@ -631,12 +699,21 @@ local function pushShares(holder, list)
   end
 end
 
--- Recounts all shares and updates the labels on the boards that changed
+-- Recounts all shares, finds the owners of the independent railroads
+-- and updates the labels on the boards that changed
 function updateShareCounts()
+  local owners = {}
   for _, holder in ipairs(shareHolders()) do
-    shareCounts[holder] = scanZone(holder)
+    local counts, names = scanZone(holder)
+    shareCounts[holder] = counts
+    for independent, cardName in pairs(INDEPENDENT_CARDS) do
+      if names[cardName] and holder ~= STOCK_MARKET and owners[independent] == nil then
+        owners[independent] = holder
+      end
+    end
     pushShares(holder, shareList(holder))
   end
+  privateOwners = owners
 end
 
 ----------------------------------------------------------------------------

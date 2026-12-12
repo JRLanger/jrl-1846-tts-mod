@@ -271,6 +271,45 @@ do -- payouts and tooltips
   check(lastMessage(t):find('Select a company first') ~= nil, 'payout without company warns')
 end
 
+do -- independent railroads split 50/50 with their owner
+  local t = setupTable()
+  table.insert(t.zones[3].cards, deck({'Steamboat Company', 'Big 4'})) -- seat 3 owns Big 4
+  table.insert(t.zones[12].cards, card('Michigan Southern'))           -- PR bought Michigan Southern
+  t.world.timers[1]()
+  check(t.env.privateOwners[13] == 3 and t.env.privateOwners[14] == 12, 'owners found from the private cards')
+
+  t.env.buttonPressPayoutCompany(); t.env.entityButtonPress13()
+  check(label(t.bank, 'buttonPayoutCompany') == 'B4', 'Big 4 can be selected for a payout')
+  type(t, '50')
+  local half = t.bank.buttons[t.env.buttonParameters.payHalfButton.index + 1].tooltip
+  check(half:find('Seat 3 will be paid %$25') ~= nil and half:find('B4 will keep %$25') ~= nil, 'independent half tooltip: ' .. half)
+  local full = t.bank.buttons[t.env.buttonParameters.payFullButton.index + 1].tooltip
+  check(full:find('always split 50/50') ~= nil, 'independent full tooltip explains the rule')
+
+  local bank = treasury(t, 15)
+  t.env.payFullDividends(nil, 'Red')
+  check(treasury(t, 3) == 0 and treasury(t, 13) == 0, 'PAY FULL does not pay an independent')
+  check(lastMessage(t):find('Use PAY HALF') ~= nil, 'PAY FULL on an independent warns')
+  t.env.withholdDividends(nil, 'Red')
+  check(treasury(t, 13) == 0, 'WITHHOLD does not pay an independent')
+
+  t.env.payHalfDividends(nil, 'Red')
+  check(treasury(t, 3) == 25 and treasury(t, 13) == 25, 'PAY HALF splits $50 into $25 + $25')
+  check(treasury(t, 15) == bank - 50, 'bank pays the whole run')
+  check(label(t.bank, 'buttonPayoutCompany') == 'COMPANY:', 'selection cleared after paying')
+
+  t.env.buttonPressPayoutCompany(); t.env.entityButtonPress14()
+  type(t, '40')
+  t.env.payHalfDividends(nil, 'Red')
+  check(treasury(t, 14) == 0, 'Michigan Southern owned by PR is not paid')
+  check(lastMessage(t):find('Michigan Southern') == nil and lastMessage(t):find('MS belongs to PR') ~= nil, 'warning names the corporation: ' .. lastMessage(t))
+
+  t.zones[12].cards = {}
+  t.world.timers[1]()
+  t.env.payHalfDividends(nil, 'Red')
+  check(lastMessage(t):find('Nobody owns MS') ~= nil, 'unowned independent warns: ' .. lastMessage(t))
+end
+
 do -- new game needs confirmation
   local t = setupTable()
   transfer(t, 1, 2, '100')

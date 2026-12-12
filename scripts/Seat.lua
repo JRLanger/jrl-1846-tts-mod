@@ -1,4 +1,4 @@
--- Player board (Seat {{N}}) - JRL 1846 - v0.15
+-- Player board (Seat {{N}}) - JRL 1846 - v0.16
 -- The build script replaces {{N}} with the seat number.
 
 function onSave() --Runs every time the game creates an undo/redo point or a save
