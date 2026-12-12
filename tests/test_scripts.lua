@@ -102,7 +102,7 @@ local function setupTable()
   local seatZones = {'1bcaf0', '90cb08', '91956e', 'fd9fc1', 'f282f1'}
   local companyGuids = {'69f0bf', '5c9deb', '755642', 'e229e0', '12f343', 'ae2232', '8da37d'}
   local companyZones = {'ac5e99', '15e5d5', '3168d5', 'b1cba2', 'a0f3db', '2216e5', '80566d'}
-  local t = {world = world, seats = {}, companies = {}, zones = {}}
+  local t = {world = world, seats = {}, companies = {}, zones = {}, privates = {}}
 
   local function place(obj, guid, x)
     obj.position = vec(x, 1, 0)
@@ -125,10 +125,11 @@ local function setupTable()
     t.companies[5 + i] = company
     t.zones[5 + i] = newZone(world, companyZones[i])
   end
-  for guid, name in pairs({['231f80'] = 'Big 4', ['36b3f7'] = 'Michigan Southern'}) do
-    local private = loadScript('Private.lua', {['{{NAME}}'] = name}, world)
+  for entity, info in pairs({[13] = {'231f80', 'Big 4'}, [14] = {'36b3f7', 'Michigan Southern'}}) do
+    local private = loadScript('Private.lua', {['{{NAME}}'] = info[2]}, world)
     private.env.onLoad()
-    place(private, guid, 30)
+    place(private, info[1], 30)
+    t.privates[entity] = private
   end
   t.market = loadScript('StockMarket.lua', nil, world)
   t.market.env.onLoad()
@@ -308,6 +309,88 @@ do -- independent railroads split 50/50 with their owner
   t.world.timers[1]()
   t.env.payHalfDividends(nil, 'Red')
   check(lastMessage(t):find('Nobody owns MS') ~= nil, 'unowned independent warns: ' .. lastMessage(t))
+end
+
+local function tick(t, times) for _ = 1, times or 1 do t.world.timers[1]() end end
+local function removeCard(zone, name)
+  for i, c in ipairs(zone.cards) do
+    if c.getName and c.getName() == name then table.remove(zone.cards, i) return end
+  end
+end
+
+do -- starting treasury, purchase by a corporation and phase III
+  local t = setupTable()
+  tick(t) -- first refresh only records where the cards are
+  local bank = treasury(t, 15)
+
+  table.insert(t.zones[3].cards, card('Big 4'))
+  tick(t)
+  check(treasury(t, 13) == 0, 'not funded before the card stays on the board')
+  tick(t)
+  check(treasury(t, 13) == 40 and treasury(t, 15) == bank - 40, 'Big 4 gets $40 from the bank when a player gets it')
+  check(t.env.gameLog[1]:find('Transferred %$40 from BANK to B4') ~= nil, 'funding is logged: ' .. t.env.gameLog[1])
+  removeCard(t.zones[3], 'Big 4'); tick(t, 2)
+  table.insert(t.zones[2].cards, card('Big 4')); tick(t, 2)
+  check(treasury(t, 13) == 40, 'Big 4 is funded only once, even if it changes hands')
+
+  local held = card('Michigan Southern'); held.held_by_color = 'Red'
+  table.insert(t.zones[12].cards, held); tick(t, 3)
+  check(t.env.independents[14].status == 'open' and t.env.privateOwners[14] == nil, 'a card held over a board is ignored')
+  t.zones[12].cards = {}
+
+  table.insert(t.zones[1].cards, card('Michigan Southern')); tick(t, 2)
+  check(treasury(t, 14) == 60, 'Michigan Southern gets $60')
+  t.env.buttonPressPayoutCompany(); t.env.entityButtonPress14(); type(t, '40')
+  t.env.payHalfDividends(nil, 'Red')
+  check(treasury(t, 14) == 80, 'Michigan Southern keeps half of a $40 run')
+
+  removeCard(t.zones[1], 'Michigan Southern')
+  table.insert(t.zones[12].cards, card('Michigan Southern')); tick(t, 2)
+  check(treasury(t, 14) == 0 and treasury(t, 12) == 80, 'PR gets the $80 treasury when it buys Michigan Southern')
+  check(t.env.independents[14].status == 'bought' and t.env.independents[14].boughtBy == 12, 'Michigan Southern marked as bought by PR')
+  check(label(t.privates[14], 'statusLabel') == 'BOUGHT BY PR', 'MS board says BOUGHT BY PR')
+  check(t.env.gameLog[1] == (#t.env.gameLog) .. ' - PR bought MS', 'purchase logged: ' .. t.env.gameLog[1])
+  t.env.buttonPressPayoutCompany(); t.env.entityButtonPress14(); type(t, '40')
+  t.env.payHalfDividends(nil, 'Red')
+  check(lastMessage(t):find('MS was bought by PR') ~= nil, 'a bought independent is not paid: ' .. lastMessage(t))
+  t.env.resetOperations()
+
+  bank = treasury(t, 15)
+  t.privates[13].env.phaseButtonClick(nil, 'Red')
+  check(t.env.independents[13].status == 'open', 'first PHASE III click only asks for confirmation')
+  check(label(t.privates[13], 'phaseButton') == 'CONFIRM\nPHASE III?', 'button asks to confirm')
+  t.privates[13].env.phaseButtonClick(nil, 'Red')
+  check(t.env.independents[13].status == 'closed' and treasury(t, 13) == 0, 'Big 4 closes at phase III')
+  check(treasury(t, 15) == bank + 40, 'its $40 goes back to the bank')
+  check(t.env.independents[14].status == 'bought', 'bought Michigan Southern is not closed')
+  check(label(t.privates[13], 'statusLabel') == 'CLOSED', 'Big 4 board says CLOSED')
+  t.privates[14].env.phaseButtonClick(nil, 'Red'); t.privates[14].env.phaseButtonClick(nil, 'Red')
+  check(lastMessage(t):find('already started') ~= nil, 'phase III happens only once')
+  t.env.buttonPressPayoutCompany(); t.env.entityButtonPress13(); type(t, '40')
+  t.env.payHalfDividends(nil, 'Red')
+  check(lastMessage(t):find('B4 is closed') ~= nil, 'a closed independent is not paid')
+
+  local saved = t.env.onSave()
+  local t2 = setupTable()
+  t2.env.onLoad(saved); tick(t2)
+  check(t2.env.independents[13].status == 'closed' and t2.env.independents[14].boughtBy == 12 and t2.env.phaseIII, 'independent state survives save and load')
+
+  t.env.confirmNewGame() -- nothing pending: no effect
+  t.env.buttonPressNewGame4(); t.env.confirmNewGame()
+  check(t.env.independents[13].status == 'open' and not t.env.independents[13].funded and not t.env.phaseIII, 'new game resets the independents')
+  check(label(t.privates[13], 'statusLabel') == '', 'new game clears the board status')
+end
+
+do -- saves from before v0.17: state guessed from the table, no money moved
+  local t = setupTable()
+  local saved = t.env.onSave()
+  saved.independents, saved.phaseIII = nil, nil
+  local t2 = setupTable()
+  table.insert(t2.zones[2].cards, card('Big 4'))
+  table.insert(t2.zones[11].cards, card('Michigan Southern'))
+  t2.env.onLoad(saved); tick(t2, 3)
+  check(t2.env.independents[13].funded and treasury(t2, 13) == 0, 'old save: Big 4 on a player board counts as funded, no money given')
+  check(t2.env.independents[14].status == 'bought' and t2.env.independents[14].boughtBy == 11, 'old save: Michigan Southern on NY counts as bought')
 end
 
 do -- new game needs confirmation

@@ -1,4 +1,4 @@
--- The Bank - JRL 1846 - v0.16
+-- The Bank - JRL 1846 - v0.17
 -- Keeps the money of every seat, company and private, pays dividends,
 -- counts the shares on each board and keeps the game log.
 --
@@ -35,6 +35,10 @@ STOCK_MARKET = 16
 -- their revenue 50/50 with their owner (rule 6.72). These are the names of
 -- their private cards, used to find who owns them.
 INDEPENDENT_CARDS = {[13] = 'Big 4', [14] = 'Michigan Southern'}
+-- Starting treasury, given by the bank when a player gets the card (rule 3.23)
+START_TREASURY = {[13] = 40, [14] = 60}
+-- Refreshes a card must stay on a board before it counts as moved there
+OWNER_STABLE_TICKS = 2
 
 REFRESH_INTERVAL = 0.5 -- seconds between share counts, zone moves and tooltip updates
 MAX_DIGITS = 5         -- longest value the keypad accepts
@@ -228,7 +232,12 @@ privateOwners = {}     -- privateOwners[independent] = seat or company holding i
 gameLog = {}
 
 function onSave()
-  return JSON.encode({gameEntities = gameEntities, gameLog = gameLog})
+  return JSON.encode({
+    gameEntities = gameEntities,
+    gameLog = gameLog,
+    independents = independentsForSave(),
+    phaseIII = phaseIII,
+  })
 end
 
 function onLoad(saved_data)
@@ -238,6 +247,8 @@ function onLoad(saved_data)
     local loaded_data = JSON.decode(saved_data)
     gameEntities = loaded_data.gameEntities
     gameLog = loaded_data.gameLog or {}
+    loadIndependents(loaded_data.independents)
+    phaseIII = loaded_data.phaseIII == true
     broadcastToAll('Save game Loaded')
     -- Wait one frame so the other boards have created their buttons
     Wait.frames(function()
@@ -255,6 +266,7 @@ end
 function refresh()
   for _, holder in ipairs(shareHolders()) do syncZone(holder) end
   updateShareCounts()
+  checkIndependents()
   payoutTooltipUpdate()
 end
 
@@ -456,8 +468,13 @@ function payoutTooltipUpdate()
     local name = gameEntities[company].name
     local note = name .. ' is an independent railroad: its revenue is always split 50/50 (use PAY HALF)'
     local owner = privateOwners[company]
+    local state = independents[company]
     full, withhold = note, note
-    if owner == nil then
+    if state.status == 'closed' then
+      half = name .. ' is closed'
+    elseif state.status == 'bought' then
+      half = name .. ' was bought by ' .. gameEntities[state.boughtBy].name
+    elseif owner == nil then
       half = 'Nobody owns ' .. name .. ' yet'
     elseif not isSeat(owner) then
       half = name .. ' belongs to ' .. gameEntities[owner].name
@@ -539,6 +556,15 @@ function payIndependent(independent, kind, runValue, playerColor)
     warn(name .. ' is an independent railroad: its revenue is always split 50/50. Use PAY HALF', playerColor)
     return
   end
+  local state = independents[independent]
+  if state.status == 'closed' then
+    warn(name .. ' is closed', playerColor)
+    return
+  end
+  if state.status == 'bought' then
+    warn(name .. ' was bought by ' .. gameEntities[state.boughtBy].name .. ': its train now runs for that corporation', playerColor)
+    return
+  end
   local owner = findPrivateOwnerNow(independent)
   if owner == nil then
     warn('Nobody owns ' .. name .. ': put its private card on a player board', playerColor)
@@ -552,6 +578,158 @@ function payIndependent(independent, kind, runValue, playerColor)
   transferFunds(runValue / 2, independent, BANK)
   resetOperations()
   payoutTooltipUpdate()
+end
+
+----------------------------------------------------------------------------
+-- 7b. Independent railroads: starting treasury, purchase and closing
+--
+-- The Bank watches where the Big 4 and Michigan Southern private cards are:
+--   card arrives on a player board  -> the bank gives its starting treasury (once)
+--   card arrives on a corporation   -> its treasury goes to that corporation (rule 6.92)
+--   PHASE III button (on the independent's board) -> unbought ones close and
+--                                      their treasury goes back to the bank (rule 8.1)
+-- A card must stay on a board for OWNER_STABLE_TICKS refreshes, and cards held in a
+-- player's hand are ignored, so dragging a card across a board does nothing.
+----------------------------------------------------------------------------
+
+independents = {}  -- independents[entity] = {funded = bool, status = 'open'|'bought'|'closed', boughtBy = entity}
+phaseIII = false
+ownerTracking = {known = false, seen = {}, stable = {}, confirmed = {}}
+local legacySave = false   -- loaded a save from before v0.17, with no independent state
+local lastStatusPushed = {}
+
+function resetIndependents()
+  for independent in pairs(INDEPENDENT_CARDS) do
+    independents[independent] = {funded = false, status = 'open'}
+  end
+  phaseIII = false
+end
+resetIndependents()
+
+-- Saved as a list: JSON turns sparse number keys into strings
+function independentsForSave()
+  local list = {}
+  for independent, state in pairs(independents) do
+    table.insert(list, {entity = independent, funded = state.funded, status = state.status, boughtBy = state.boughtBy})
+  end
+  return list
+end
+
+function loadIndependents(list)
+  resetIndependents()
+  legacySave = (list == nil)
+  for _, item in ipairs(list or {}) do
+    independents[item.entity] = {funded = item.funded == true, status = item.status or 'open', boughtBy = item.boughtBy}
+  end
+  ownerTracking = {known = false, seen = {}, stable = {}, confirmed = {}}
+end
+
+-- Runs after every share count. The first run only records where the cards are.
+function checkIndependents()
+  local t = ownerTracking
+  if not t.known then
+    for independent in pairs(INDEPENDENT_CARDS) do
+      local owner = privateOwners[independent]
+      t.confirmed[independent], t.seen[independent], t.stable[independent] = owner, owner, OWNER_STABLE_TICKS
+      if legacySave then
+        -- Older saves: guess the state from the table
+        local state = independents[independent]
+        state.funded = isSeat(owner) or isCompany(owner) or gameEntities[independent].treasury > 0
+        if isCompany(owner) then state.status, state.boughtBy = 'bought', owner end
+      end
+    end
+    t.known, legacySave = true, false
+    pushIndependentStatus()
+    return
+  end
+
+  for independent in pairs(INDEPENDENT_CARDS) do
+    local owner = privateOwners[independent]
+    if owner == t.seen[independent] then
+      t.stable[independent] = t.stable[independent] + 1
+    else
+      t.seen[independent], t.stable[independent] = owner, 1
+    end
+    if t.stable[independent] == OWNER_STABLE_TICKS and owner ~= t.confirmed[independent] then
+      t.confirmed[independent] = owner
+      independentMoved(independent, owner)
+    end
+  end
+end
+
+function independentMoved(independent, owner)
+  local state = independents[independent]
+  if state.status ~= 'open' or owner == nil then return end
+  if isSeat(owner) and not state.funded then
+    fundIndependent(independent, owner)
+  elseif isCompany(owner) then
+    buyIndependent(independent, owner)
+  end
+end
+
+-- Rule 3.23: the independent gets its list price as starting treasury
+function fundIndependent(independent, owner)
+  local name = gameEntities[independent].name
+  independents[independent].funded = true
+  transferFunds(START_TREASURY[independent], independent, BANK)
+  broadcastToAll(name .. ' now belongs to ' .. gameEntities[owner].name .. ' and got its $' .. START_TREASURY[independent] .. ' starting treasury')
+end
+
+-- Rule 6.92: the buying corporation gets the independent's treasury, train and token
+function buyIndependent(independent, corporation)
+  local name = gameEntities[independent].name
+  local corporationName = gameEntities[corporation].name
+  local state = independents[independent]
+  state.status, state.boughtBy, state.funded = 'bought', corporation, true
+  local amount = gameEntities[independent].treasury
+  if amount > 0 then transferFunds(amount, corporation, independent) end
+  insertToLog(corporationName .. ' bought ' .. name)
+  broadcastToAll(corporationName .. ' bought ' .. name .. ': its $' .. amount .. ' treasury went to ' .. corporationName ..
+    '. Pay the owner with a transfer, move the 2-train to ' .. corporationName .. ' and replace the token.')
+  pushIndependentStatus()
+end
+
+-- Called by the PHASE III button on an independent's board.
+-- Rule 8 and 8.1: unbought independents close; their treasury goes back to the bank.
+function startPhaseIII(parameters)
+  local playerColor = parameters and parameters[1]
+  if phaseIII then
+    warn('Phase III has already started', playerColor)
+    return
+  end
+  phaseIII = true
+  insertToLog('Phase III started')
+  broadcastToAll('Phase III: remove the private companies (the Mail Contract stays if a corporation owns it)')
+  for independent = FIRST_PRIVATE, LAST_PRIVATE do
+    local state = independents[independent]
+    if isIndependent(independent) and state.status == 'open' then
+      local name = gameEntities[independent].name
+      local amount = gameEntities[independent].treasury
+      if amount > 0 then transferFunds(amount, BANK, independent) end
+      state.status = 'closed'
+      insertToLog(name .. ' closed')
+      broadcastToAll(name .. ' closed: its $' .. amount .. ' went back to the bank. Remove its train and token.')
+    end
+  end
+  pushIndependentStatus()
+end
+
+-- Shows BOUGHT BY / CLOSED on the independents' boards
+function pushIndependentStatus()
+  for independent in pairs(INDEPENDENT_CARDS) do
+    local state = independents[independent]
+    local text = ''
+    if state.status == 'bought' then
+      text = 'BOUGHT BY ' .. gameEntities[state.boughtBy].name
+    elseif state.status == 'closed' then
+      text = 'CLOSED'
+    end
+    local board = getObjectFromGUID(gameEntities[independent].board)
+    if board ~= nil and lastStatusPushed[independent] ~= text then
+      board.call('setStatus', {text})
+      lastStatusPushed[independent] = text
+    end
+  end
 end
 
 ----------------------------------------------------------------------------
@@ -631,7 +809,9 @@ local function forEachCardName(holder, fn)
   local zone = getObjectFromGUID(gameEntities[holder].zone or '')
   if zone == nil then return end
   for _, object in ipairs(zone.getObjects()) do
-    if object.type == 'Card' then
+    if object.held_by_color ~= nil then
+      -- in a player's hand: not on the board yet
+    elseif object.type == 'Card' then
       fn(object.getName())
     elseif object.type == 'Deck' then
       for _, card in ipairs(object.getObjects()) do fn(card.name) end
@@ -776,6 +956,8 @@ function newGame(playerCount)
   for seat = FIRST_SEAT, playerCount do
     transferFunds(startingTreasuries.players[playerCount], seat, BANK)
   end
+  resetIndependents()
+  pushIndependentStatus()
   resetOperations()
   updateTreasuryLabels()
 end

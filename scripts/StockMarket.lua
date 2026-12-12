@@ -1,4 +1,4 @@
--- Stock Market - JRL 1846 - v0.16
+-- Stock Market - JRL 1846 - v0.17
 
 function onLoad()
   self.createButton(buttonParameters.sharesLabel)
