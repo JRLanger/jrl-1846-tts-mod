@@ -359,8 +359,11 @@ do -- starting treasury, purchase by a corporation and phase III
   t.privates[13].env.phaseButtonClick(nil, 'Red')
   check(t.env.independents[13].status == 'open', 'first PHASE III click only asks for confirmation')
   check(label(t.privates[13], 'phaseButton') == 'CONFIRM\nPHASE III?', 'button asks to confirm')
+  local phaseButton = t.privates[13].buttons[t.privates[13].env.buttonParameters.phaseButton.index + 1]
+  check(phaseButton.color[1] == 170/255 and phaseButton.font_color[1] == 1, 'confirm state is red like the Bank YES button')
   t.privates[13].env.phaseButtonClick(nil, 'Red')
   check(t.env.independents[13].status == 'closed' and treasury(t, 13) == 0, 'Big 4 closes at phase III')
+  check(phaseButton.color[1] == 230/255 and phaseButton.label == 'PHASE III', 'button back to the Bank grey after confirming')
   check(treasury(t, 15) == bank + 40, 'its $40 goes back to the bank')
   check(t.env.independents[14].status == 'bought', 'bought Michigan Southern is not closed')
   check(label(t.privates[13], 'statusLabel') == 'CLOSED', 'Big 4 board says CLOSED')
