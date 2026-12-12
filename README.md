@@ -19,7 +19,7 @@ python3 Mod/build.py "Save Games/0.13 - Bugfixes e desempenho/TS_Save_4.json" "S
 ```
 
 O build copia o save base e troca só os scripts. Posições, assets e estado salvo vêm do save base.
-Para jogar, copie o `.json` gerado para a pasta de saves do TTS (`Documents/My Games/Tabletop Simulator/Saves`).
+Para jogar, gere o `.json` direto na pasta de saves do TTS. No Mac ela é `~/Library/Tabletop Simulator/Saves`; no Windows, `Documents/My Games/Tabletop Simulator/Saves`.
 
 ## Testes
 
