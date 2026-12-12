@@ -1,0 +1,3 @@
+-- Global script - JRL 1846
+-- Empty on purpose: the game logic lives in The Bank (Bank.lua).
+-- (Up to v0.13 this held an old, fully commented-out draft of the bank.)

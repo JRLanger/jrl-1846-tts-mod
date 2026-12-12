@@ -1,0 +1,306 @@
+-- Tests the mod scripts outside Tabletop Simulator, with a small fake of the TTS API.
+-- Run from the Mod folder:  lua tests/test_scripts.lua
+
+local SCRIPTS = 'scripts/'
+local failures, passed = 0, 0
+
+local function check(condition, message)
+  if condition then
+    passed = passed + 1
+  else
+    failures = failures + 1
+    print('FAIL: ' .. message)
+  end
+end
+
+----------------------------------------------------------------------------
+-- Fake TTS objects
+----------------------------------------------------------------------------
+
+local function vec(x, y, z) return {x = x, y = y, z = z} end
+
+-- An object with buttons; editButton finds the button by its index, like TTS
+local function newScriptObject()
+  local obj = {buttons = {}, inputs = {}, calls = {}}
+  function obj.createButton(p)
+    local copy = {}
+    for k, v in pairs(p) do copy[k] = v end
+    copy.createdAs = #obj.buttons
+    table.insert(obj.buttons, copy)
+  end
+  function obj.editButton(p)
+    local button = obj.buttons[p.index + 1]
+    assert(button ~= nil, 'editButton with unknown index ' .. tostring(p.index))
+    for k, v in pairs(p) do button[k] = v end
+  end
+  function obj.createInput(p) table.insert(obj.inputs, p) end
+  function obj.removeInput(i) table.remove(obj.inputs, i + 1) end
+  return obj
+end
+
+-- Loads a script in its own environment, like one TTS object
+local function loadScript(file, replacements, world)
+  local f = assert(io.open(SCRIPTS .. file))
+  local text = f:read('a')
+  f:close()
+  for k, v in pairs(replacements or {}) do text = text:gsub(k, v) end
+  local obj = newScriptObject()
+  local env = setmetatable({self = obj}, {__index = world})
+  env._G = env -- each TTS object script has its own globals
+  obj.env = env
+  function obj.call(name, parameters)
+    table.insert(obj.calls, name)
+    return env[name](parameters)
+  end
+  assert(load(text, file, 't', env))()
+  return obj, env
+end
+
+local function newWorld()
+  local world = setmetatable({}, {__index = _G})
+  world.objects = {}
+  world.messages = {}
+  world.timers = {}
+  world.getObjectFromGUID = function(guid) return world.objects[guid] end
+  world.print = function(m) table.insert(world.messages, m) end
+  world.printToAll = function(m) table.insert(world.messages, m) end
+  world.broadcastToAll = function(m) table.insert(world.messages, m) end
+  world.broadcastToColor = function(m, color) table.insert(world.messages, color .. ': ' .. m) end
+  world.JSON = {encode = function(t) return t end, decode = function(t) return t end}
+  world.Wait = {
+    frames = function(fn) fn() end,
+    time = function(fn, seconds, repetitions) table.insert(world.timers, fn) end,
+  }
+  return world
+end
+
+local function newZone(world, guid)
+  local zone = {cards = {}, position = vec(0, 0, 0), rotation = vec(0, 0, 0), moves = 0}
+  function zone.getObjects() return zone.cards end
+  function zone.getPosition() return zone.position end
+  function zone.getRotation() return zone.rotation end
+  function zone.setPosition(p) zone.position = p; zone.moves = zone.moves + 1 end
+  function zone.setRotation(r) zone.rotation = r end
+  world.objects[guid] = zone
+  return zone
+end
+
+local function card(name)
+  return {type = 'Card', getName = function() return name end}
+end
+
+local function deck(names)
+  local contents = {}
+  for _, n in ipairs(names) do table.insert(contents, {name = n}) end
+  return {type = 'Deck', getObjects = function() return contents end}
+end
+
+-- Builds the table: bank, 5 seats, 7 companies, 2 privates, stock market, zones
+local function setupTable()
+  local world = newWorld()
+  local seatGuids = {'dbf0d5', '1bcbb3', '78805b', '3f5103', '28fb48'}
+  local seatZones = {'1bcaf0', '90cb08', '91956e', 'fd9fc1', 'f282f1'}
+  local companyGuids = {'69f0bf', '5c9deb', '755642', 'e229e0', '12f343', 'ae2232', '8da37d'}
+  local companyZones = {'ac5e99', '15e5d5', '3168d5', 'b1cba2', 'a0f3db', '2216e5', '80566d'}
+  local t = {world = world, seats = {}, companies = {}, zones = {}}
+
+  local function place(obj, guid, x)
+    obj.position = vec(x, 1, 0)
+    obj.getPosition = function() return obj.position end
+    obj.getRotation = function() return vec(0, 180, 0) end
+    world.objects[guid] = obj
+  end
+
+  for i, guid in ipairs(seatGuids) do
+    local seat = loadScript('Seat.lua', {['{{N}}'] = tostring(i)}, world)
+    seat.env.onLoad('')
+    place(seat, guid, i)
+    t.seats[i] = seat
+    t.zones[i] = newZone(world, seatZones[i])
+  end
+  for i, guid in ipairs(companyGuids) do
+    local company = loadScript('Company.lua', nil, world)
+    company.env.onLoad()
+    place(company, guid, 10 + i)
+    t.companies[5 + i] = company
+    t.zones[5 + i] = newZone(world, companyZones[i])
+  end
+  for guid, name in pairs({['231f80'] = 'Big 4', ['36b3f7'] = 'Michigan Southern'}) do
+    local private = loadScript('Private.lua', {['{{NAME}}'] = name}, world)
+    private.env.onLoad()
+    place(private, guid, 30)
+  end
+  t.market = loadScript('StockMarket.lua', nil, world)
+  t.market.env.onLoad()
+  place(t.market, '98515e', 40)
+  t.zones[16] = newZone(world, 'dd4497')
+
+  t.bank, t.env = loadScript('Bank.lua', nil, world)
+  world.objects['b539bd'] = t.bank
+  t.env.onLoad('')
+  return t
+end
+
+local function treasury(t, entity) return t.env.gameEntities[entity].treasury end
+local function label(obj, name) return obj.buttons[obj.env.buttonParameters[name].index + 1].label end
+local function type(t, digits) for d in digits:gmatch('%d') do t.env['keypadButtonPress' .. d]() end end
+local function lastMessage(t) return t.world.messages[#t.world.messages] end
+
+local function transfer(t, from, to, digits)
+  t.env.resetOperations()
+  t.env.buttonPressFrom(); t.env['entityButtonPress' .. from]()
+  t.env.buttonPressTo(); t.env['entityButtonPress' .. to]()
+  type(t, digits)
+  t.env.buttonPressTransfer(nil, 'Red')
+end
+
+----------------------------------------------------------------------------
+-- Tests
+----------------------------------------------------------------------------
+
+do -- buttons are created in index order, so editButton hits the right button
+  local t = setupTable()
+  for i, button in ipairs(t.bank.buttons) do
+    check(button.index == button.createdAs, 'bank button ' .. tostring(button.label) .. ' created at ' .. button.createdAs .. ' but index ' .. button.index)
+  end
+  check(#t.bank.buttons == 50, 'bank has 50 buttons, got ' .. #t.bank.buttons)
+end
+
+do -- a new table starts a 2 player game
+  local t = setupTable()
+  check(treasury(t, 1) == 600 and treasury(t, 2) == 600, 'seats 1 and 2 start with $600')
+  check(treasury(t, 15) == 5800, 'bank has $5800 after paying players, got ' .. treasury(t, 15))
+  check(#t.env.gameLog == 4, 'log has 4 lines')
+  check(label(t.seats[1], 'moneyLabel') == '$600', 'seat 1 board shows $600')
+  check(label(t.seats[3], 'seatLabel') == 'Seat 3', 'seat 3 without saved data is named Seat 3')
+end
+
+do -- $0 and leading zeros
+  local t = setupTable()
+  local logSize = #t.env.gameLog
+  transfer(t, 1, 2, '0')
+  check(#t.env.gameLog == logSize, '$0 is not transferred')
+  check(lastMessage(t):find('greater than') ~= nil, '$0 shows a warning')
+  t.env.resetOperations()
+  type(t, '0050')
+  check(label(t.bank, 'operationValueLabel') == '$50', 'leading zeros are ignored, got ' .. label(t.bank, 'operationValueLabel'))
+  type(t, '12345')
+  check(label(t.bank, 'operationValueLabel') == '$50123', 'value is capped at 5 digits')
+end
+
+do -- delete key
+  local t = setupTable()
+  type(t, '123')
+  t.env.keypadBackspace()
+  check(label(t.bank, 'operationValueLabel') == '$12', 'DEL removes the last digit')
+  t.env.keypadBackspace(); t.env.keypadBackspace(); t.env.keypadBackspace()
+  check(label(t.bank, 'operationValueLabel') == '$', 'DEL stops at $')
+end
+
+do -- normal transfer, and no negative treasury for players
+  local t = setupTable()
+  transfer(t, 1, 2, '100')
+  check(treasury(t, 1) == 500 and treasury(t, 2) == 700, 'seat 1 pays seat 2 $100')
+  check(t.env.gameLog[1]:find('Transferred %$100 from Seat 1 to Seat 2') ~= nil, 'log line: ' .. t.env.gameLog[1])
+  transfer(t, 1, 2, '501')
+  check(treasury(t, 1) == 500, 'seat 1 cannot pay more than it has')
+  check(lastMessage(t):find('^Red: Seat 1 only has %$500') ~= nil, 'warning goes to the player: ' .. lastMessage(t))
+end
+
+do -- the bank can break
+  local t = setupTable()
+  transfer(t, 15, 3, '6000')
+  check(treasury(t, 15) == -200, 'bank may go below $0')
+  check(t.env.gameLog[1] == '6 - The Bank is broken', 'bank broken is logged: ' .. t.env.gameLog[1])
+end
+
+do -- share counting, labels pushed only on change, zones follow boards
+  local t = setupTable()
+  table.insert(t.zones[1].cards, card('PR President Share'))
+  table.insert(t.zones[1].cards, deck({'PR Share', 'PR Share', 'NY Share'}))
+  table.insert(t.zones[12].cards, card('PR Share'))
+  table.insert(t.zones[16].cards, card('ER Share'))
+  t.world.timers[1]()
+  check(t.env.countShares({1, 12}) == 4, 'seat 1 has 4 PR shares')
+  check(label(t.seats[1], 'sharesLabel') == '1 NY shares\n4 PR shares\n', 'seat label: ' .. label(t.seats[1], 'sharesLabel'))
+  check(label(t.companies[12], 'sharesLabel') == '1 shares /', 'PR board shows its own share')
+  check(label(t.market, 'sharesLabel') == '1 ER shares\n', 'market label')
+  local calls = #t.seats[1].calls
+  local moves = t.zones[1].moves
+  t.world.timers[1]()
+  check(#t.seats[1].calls == calls, 'no new label push when nothing changed')
+  check(t.zones[1].moves == moves, 'zone is not moved when the board did not move')
+  t.seats[1].position = vec(5, 1, 5)
+  t.world.timers[1]()
+  check(t.zones[1].moves == moves + 1, 'zone follows a moved board')
+end
+
+do -- payouts and tooltips
+  local t = setupTable()
+  table.insert(t.zones[1].cards, card('NY President Share'))      -- seat 1: 2 NY
+  table.insert(t.zones[2].cards, card('NY Share'))                -- seat 2: 1 NY
+  table.insert(t.zones[11].cards, deck({'NY Share', 'NY Share'})) -- NY owns 2
+  t.world.timers[1]()
+  t.env.buttonPressPayoutCompany(); t.env.entityButtonPress11()
+  type(t, '150')
+  local full = t.bank.buttons[t.env.buttonParameters.payFullButton.index + 1].tooltip
+  check(full:find('NY will be paid %$30') ~= nil and full:find('PR') == nil, 'full tooltip names NY, not PR: ' .. full)
+  local half = t.bank.buttons[t.env.buttonParameters.payHalfButton.index + 1].tooltip
+  check(half:find('Seat 1 will be paid %$16') ~= nil, 'half tooltip seat 1: ' .. half)
+
+  local bank = treasury(t, 15)
+  t.env.payHalfDividends(nil, 'Red')
+  -- run 150, half: $8 per share, $70 retained
+  check(treasury(t, 1) == 616 and treasury(t, 2) == 608, 'half payout to seats')
+  check(treasury(t, 11) == 86, 'NY gets $16 for its shares + $70 retained, got ' .. treasury(t, 11))
+  check(treasury(t, 15) == bank - 110, 'bank pays $110')
+
+  t.env.buttonPressPayoutCompany(); t.env.entityButtonPress11()
+  type(t, '100')
+  t.env.withholdDividends(nil, 'Red')
+  check(treasury(t, 11) == 186, 'withhold gives the whole run to NY')
+
+  t.env.payFullDividends(nil, 'Red')
+  check(lastMessage(t):find('Select a company first') ~= nil, 'payout without company warns')
+end
+
+do -- new game needs confirmation
+  local t = setupTable()
+  transfer(t, 1, 2, '100')
+  t.env.buttonPressNewGame3()
+  check(treasury(t, 1) == 500, 'clicking 3 Players does not reset yet')
+  check(label(t.bank, 'confirmNewGameYes') == 'YES' and label(t.bank, 'buttonPressNewGame3') == '', 'YES/NO replace the player buttons')
+  t.env.cancelNewGame()
+  check(treasury(t, 1) == 500 and label(t.bank, 'buttonPressNewGame3') == '3 Players', 'NO keeps the game')
+  t.env.buttonPressNewGame3()
+  t.env.confirmNewGame()
+  check(treasury(t, 3) == 400 and treasury(t, 15) == 5300, '3 player game after YES')
+  check(label(t.bank, 'confirmNewGameYes') == '', 'YES button hidden again')
+end
+
+do -- log pages
+  local t = setupTable()
+  t.env.gameLog = {}
+  t.env.updateLog()
+  check(label(t.bank, 'logPageLabel') == '1 / 1', 'empty log shows page 1 / 1')
+  check(label(t.bank, 'gameLogLabel') == '', 'empty log text')
+  for i = 1, 30 do t.env.insertToLog('line ' .. i) end
+  check(label(t.bank, 'logPageLabel') == '1 / 3', '30 lines make 3 pages')
+  t.env.nextLogPage(); t.env.nextLogPage(); t.env.nextLogPage()
+  check(label(t.bank, 'logPageLabel') == '3 / 3', 'next stops at the last page')
+  check(select(2, label(t.bank, 'gameLogLabel'):gsub('\n', '')) == 6, 'last page has 6 lines')
+  t.env.prevLogPage(); t.env.prevLogPage(); t.env.prevLogPage()
+  check(label(t.bank, 'logPageLabel') == '1 / 3', 'prev stops at page 1')
+end
+
+do -- loading a save keeps money and log
+  local t = setupTable()
+  transfer(t, 1, 2, '100')
+  local saved = t.env.onSave()
+  local t2 = setupTable()
+  t2.env.onLoad(saved)
+  check(treasury(t2, 1) == 500 and #t2.env.gameLog == 5, 'state survives save and load')
+end
+
+print(string.format('%d passed, %d failed', passed, failures))
+os.exit(failures == 0 and 0 or 1)

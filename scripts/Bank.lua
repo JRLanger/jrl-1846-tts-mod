@@ -1,0 +1,702 @@
+-- The Bank - JRL 1846 - v0.14
+-- Keeps the money of every seat, company and private, pays dividends,
+-- counts the shares on each board and keeps the game log.
+--
+-- Sections:
+--   1. Entities and rules data
+--   2. Button layout
+--   3. Load, save and refresh
+--   4. Keypad
+--   5. FROM / TO / payout company selection
+--   6. Money transfers
+--   7. Dividends
+--   8. Game log
+--   9. Zones and share counting
+--  10. New game
+--
+-- TODO Add certificate limits to Player boards
+-- TODO Add scripted Train Limits and Draft setup
+-- TODO Cancel selection process if anything else is clicked
+
+----------------------------------------------------------------------------
+-- 1. Entities and rules data
+----------------------------------------------------------------------------
+
+-- Entity indices. They are also the positions in gameEntities, which is saved.
+FIRST_SEAT, LAST_SEAT = 1, 5
+FIRST_COMPANY, LAST_COMPANY = 6, 12
+FIRST_PRIVATE, LAST_PRIVATE = 13, 14
+BANK = 15
+STOCK_MARKET = 16
+
+REFRESH_INTERVAL = 0.5 -- seconds between share counts, zone moves and tooltip updates
+MAX_DIGITS = 5         -- longest value the keypad accepts
+
+LIGHT_GREY = {230/255, 230/255, 230/255}
+BLACK = {0, 0, 0}
+WHITE = {1, 1, 1}
+
+gameEntities = {
+  [1]  = {name = 'Seat 1', treasury = 0, board = 'dbf0d5', zone = '1bcaf0', color = WHITE, font_color = BLACK},
+  [2]  = {name = 'Seat 2', treasury = 0, board = '1bcbb3', zone = '90cb08', color = WHITE, font_color = BLACK},
+  [3]  = {name = 'Seat 3', treasury = 0, board = '78805b', zone = '91956e', color = WHITE, font_color = BLACK},
+  [4]  = {name = 'Seat 4', treasury = 0, board = '3f5103', zone = 'fd9fc1', color = WHITE, font_color = BLACK},
+  [5]  = {name = 'Seat 5', treasury = 0, board = '28fb48', zone = 'f282f1', color = WHITE, font_color = BLACK},
+  [6]  = {name = 'BO', treasury = 0, board = '69f0bf', zone = 'ac5e99', color = {0.13, 0.34, 0.68},          font_color = WHITE},
+  [7]  = {name = 'CO', treasury = 0, board = '5c9deb', zone = '15e5d5', color = {153/255, 222/255, 249/255}, font_color = BLACK},
+  [8]  = {name = 'ER', treasury = 0, board = '755642', zone = '3168d5', color = {255/255, 212/255, 18/255},  font_color = BLACK},
+  [9]  = {name = 'GT', treasury = 0, board = 'e229e0', zone = 'b1cba2', color = {244/255, 114/255, 22/255},  font_color = BLACK},
+  [10] = {name = 'IC', treasury = 0, board = '12f343', zone = 'a0f3db', color = {54/255, 119/255, 60/255},   font_color = WHITE},
+  [11] = {name = 'NY', treasury = 0, board = 'ae2232', zone = '2216e5', color = {27/255, 22/255, 21/255},    font_color = WHITE},
+  [12] = {name = 'PR', treasury = 0, board = '8da37d', zone = '80566d', color = {170/255, 0/255, 0/255},     font_color = WHITE},
+  [13] = {name = 'B4', treasury = 0, board = '231f80', color = WHITE, font_color = BLACK},
+  [14] = {name = 'MS', treasury = 0, board = '36b3f7', color = WHITE, font_color = BLACK},
+  [15] = {name = 'BANK', treasury = 0, board = '', color = {77/255, 77/255, 77/255}, font_color = WHITE},
+  [16] = {name = 'Stock Market', board = '98515e', zone = 'dd4497'},
+}
+
+startingTreasuries = {
+  bank    = {[2] = 7000, [3] = 6500, [4] = 7500, [5] = 9000},
+  players = {[2] = 600,  [3] = 400,  [4] = 400,  [5] = 400},
+}
+
+function isSeat(entity)
+  return type(entity) == 'number' and entity >= FIRST_SEAT and entity <= LAST_SEAT
+end
+
+function isCompany(entity)
+  return type(entity) == 'number' and entity >= FIRST_COMPANY and entity <= LAST_COMPANY
+end
+
+-- Seats, companies, privates and the bank have a treasury
+function hasTreasury(entity)
+  return type(entity) == 'number' and entity >= FIRST_SEAT and entity <= BANK
+end
+
+-- Holders are the entities with a zone where share cards are counted
+function shareHolders()
+  local holders = {}
+  for entity = FIRST_SEAT, LAST_COMPANY do table.insert(holders, entity) end
+  table.insert(holders, STOCK_MARKET)
+  return holders
+end
+
+----------------------------------------------------------------------------
+-- 2. Button layout
+----------------------------------------------------------------------------
+
+-- buttonParameters[name] holds the parameters of each button. The index is the
+-- order of creation, which is what editButton uses to find the button.
+buttonParameters = {}
+local buttonOrder = {}
+
+local function addButton(name, parameters)
+  local button = {
+    index = #buttonOrder,
+    label = '',
+    click_function = 'noFunction',
+    function_owner = self,
+    width = 0,
+    height = 0,
+    font_size = 150,
+    color = LIGHT_GREY,
+    font_color = BLACK,
+    scale = {0.28, 0.28, 0.28},
+  }
+  for key, value in pairs(parameters) do button[key] = value end
+  buttonParameters[name] = button
+  table.insert(buttonOrder, name)
+end
+
+-- Entity buttons: a 5 x 3 grid (seats, companies, privates and bank)
+for entity = FIRST_SEAT, BANK do
+  local data = gameEntities[entity]
+  local column, row = (entity - 1) % 5, math.floor((entity - 1) / 5)
+  local color, fontColor = LIGHT_GREY, BLACK
+  if isCompany(entity) or entity == BANK then
+    color, fontColor = data.color, data.font_color
+  end
+  addButton('entityButton' .. entity, {
+    label = data.name, click_function = 'entityButtonPress' .. entity,
+    position = {-1.14 + 0.57 * column, 0.1, -1.9 + 0.27 * row},
+    width = 920, height = 400, font_size = 250, color = color, font_color = fontColor,
+  })
+  -- click_function can't pass parameters, so each entity gets its own function
+  _G['entityButtonPress' .. entity] = function() selectEntity(entity) end
+end
+
+addButton('operationValueLabel', {label = '$', position = {-0.88, 0.1, -0.28}, width = 1300, height = 400, font_size = 250})
+addButton('buttonTo', {label = 'TO:', click_function = 'buttonPressTo', position = {0.8, 0.1, -0.82}, width = 1300, height = 400, font_size = 120})
+addButton('buttonFrom', {label = 'FROM:', click_function = 'buttonPressFrom', position = {-0.8, 0.1, -0.82}, width = 1300, height = 400, font_size = 120})
+addButton('transferButton', {label = 'TRANSFER', click_function = 'buttonPressTransfer', position = {0, 0.1, -0.82}, width = 1300, height = 400, font_size = 120})
+
+-- Keypad: 1-9 in a 3 x 3 grid, then 0, DEL and CLR
+for digit = 1, 9 do
+  local column, row = (digit - 1) % 3, math.floor((digit - 1) / 3)
+  addButton('b' .. digit, {
+    label = tostring(digit), click_function = 'keypadButtonPress' .. digit,
+    position = {-1.15 + 0.27 * column, 0.1, 0.53 - 0.27 * row},
+    width = 400, height = 400, font_size = 300,
+  })
+end
+addButton('b0', {label = '0', click_function = 'keypadButtonPress0', position = {-1.15, 0.1, 0.8}, width = 400, height = 400, font_size = 300})
+addButton('bdelete', {label = 'DEL', click_function = 'keypadBackspace', position = {-0.88, 0.1, 0.8}, width = 400, height = 400, tooltip = 'Delete the last digit'})
+addButton('bclear', {label = 'CLR', click_function = 'resetOperations', position = {-0.61, 0.1, 0.8}, width = 400, height = 400, tooltip = 'Clear value, FROM, TO and company'})
+for digit = 0, 9 do
+  _G['keypadButtonPress' .. digit] = function() numberPressed(tostring(digit)) end
+end
+
+addButton('bankLabel', {label = 'The Bank', position = {-0.45, 0.1, -2.17}, font_size = 250, alignment = 2})
+addButton('bankTreasuryLabel', {label = '$', position = {1.2, 0.1, -2.17}, font_size = 250, alignment = 2})
+
+-- Game log
+addButton('gameLogLabel', {position = {0.55, 0.1, 0.18}, alignment = 2})
+addButton('nextLogPageButton', {label = '>', click_function = 'nextLogPage', position = {0.82, 0.1, 0.8}, width = 200, height = 200, font_size = 200, color = {230/255, 230/255, 230/255, 0}})
+addButton('prevLogPageButton', {label = '<', click_function = 'prevLogPage', position = {0.28, 0.1, 0.8}, width = 200, height = 200, font_size = 200, color = {230/255, 230/255, 230/255, 0}})
+addButton('nextLogPageLabel', {label = '>', position = {0.82, 0.1, 0.8}, font_size = 200})
+addButton('prevLogPageLabel', {label = '<', position = {0.28, 0.1, 0.8}, font_size = 200})
+addButton('logPageLabel', {position = {0.55, 0.1, 0.8}})
+
+-- Dividends
+addButton('buttonPayoutCompany', {label = 'SELECT\nCOMPANY', click_function = 'buttonPressPayoutCompany', position = {-0.93, 0.1, 1.34}, width = 1000, height = 400, font_size = 120})
+addButton('payFullButton', {label = 'PAY FULL', click_function = 'payFullDividends', position = {-0.31, 0.1, 1.34}, width = 1000, height = 400})
+addButton('payHalfButton', {label = 'PAY HALF', click_function = 'payHalfDividends', position = {0.31, 0.1, 1.34}, width = 1000, height = 400})
+addButton('WithholdButton', {label = 'WITHHOLD', click_function = 'withholdDividends', position = {0.93, 0.1, 1.34}, width = 1000, height = 400})
+
+-- New game: four player count buttons, swapped for YES / NO while asking
+addButton('newGameLabel', {label = 'Start a New Game', position = {0, 0.1, 1.88}, font_size = 200})
+for playerCount = 2, 5 do
+  addButton('buttonPressNewGame' .. playerCount, {
+    label = playerCount .. ' Players', click_function = 'buttonPressNewGame' .. playerCount,
+    position = {-0.93 + 0.62 * (playerCount - 2), 0.1, 2.15}, width = 1000, height = 400, font_size = 200,
+  })
+  _G['buttonPressNewGame' .. playerCount] = function() askNewGame(playerCount) end
+end
+addButton('confirmNewGameYes', {click_function = 'confirmNewGame', position = {-0.62, 0.1, 2.15}, font_size = 200, color = {170/255, 0, 0}, font_color = WHITE})
+addButton('confirmNewGameNo', {click_function = 'cancelNewGame', position = {0.62, 0.1, 2.15}, font_size = 200})
+
+function createBankButtons()
+  for _, name in ipairs(buttonOrder) do
+    self.createButton(buttonParameters[name])
+  end
+end
+
+-- Changes some parameters of a button and applies them
+function editBankButton(name, changes)
+  local button = buttonParameters[name]
+  for key, value in pairs(changes or {}) do button[key] = value end
+  self.editButton(button)
+end
+
+-- This only exists to avoid getting an error msg when clicking buttons that only function as labels
+function noFunction()
+end
+
+-- Send a warning to the player who clicked, or to everyone
+function warn(message, playerColor)
+  if playerColor ~= nil then
+    broadcastToColor(message, playerColor, {1, 0.4, 0.4})
+  else
+    broadcastToAll(message, {1, 0.4, 0.4})
+  end
+end
+
+----------------------------------------------------------------------------
+-- 3. Load, save and refresh
+----------------------------------------------------------------------------
+
+shareCounts = {}       -- shareCounts[holder][company] = number of shares
+lastSharesPushed = {}  -- last share label sent to each board, to skip unchanged updates
+lastTooltips = {}      -- last payout tooltips, to skip unchanged updates
+gameLog = {}
+
+function onSave()
+  return JSON.encode({gameEntities = gameEntities, gameLog = gameLog})
+end
+
+function onLoad(saved_data)
+  createBankButtons()
+  resetOperations()
+  if saved_data ~= nil and saved_data ~= '' then
+    local loaded_data = JSON.decode(saved_data)
+    gameEntities = loaded_data.gameEntities
+    gameLog = loaded_data.gameLog or {}
+    broadcastToAll('Save game Loaded')
+    -- Wait one frame so the other boards have created their buttons
+    Wait.frames(function()
+      updateTreasuryLabels()
+      updateLog()
+    end, 1)
+  else
+    broadcastToAll('No save game found')
+    Wait.frames(function() newGame(2) end, 1)
+  end
+  Wait.time(refresh, REFRESH_INTERVAL, -1)
+end
+
+-- Runs every REFRESH_INTERVAL seconds
+function refresh()
+  for _, holder in ipairs(shareHolders()) do syncZone(holder) end
+  updateShareCounts()
+  payoutTooltipUpdate()
+end
+
+-- Update the Treasury labels for all entities
+function updateTreasuryLabels()
+  for entity = FIRST_SEAT, LAST_PRIVATE do
+    local board = getObjectFromGUID(gameEntities[entity].board)
+    if board ~= nil then
+      board.call('updateTreasury', {gameEntities[entity].treasury})
+    end
+  end
+  editBankButton('bankTreasuryLabel', {label = '$' .. gameEntities[BANK].treasury})
+end
+
+----------------------------------------------------------------------------
+-- 4. Keypad
+----------------------------------------------------------------------------
+
+-- Returns the value on the keypad as a number, or nil if there is no valid value
+function getOperationValue()
+  local value = tonumber(string.match(buttonParameters.operationValueLabel.label, '%d+'))
+  if value == nil or value <= 0 then return nil end
+  return value
+end
+
+function setOperationValue(digits)
+  editBankButton('operationValueLabel', {label = '$' .. digits})
+  payoutTooltipUpdate()
+end
+
+-- Clear the current transfer value
+function operationValueClear()
+  setOperationValue('')
+end
+
+-- Adds a digit to the value
+function numberPressed(digit)
+  local digits = string.match(buttonParameters.operationValueLabel.label, '%d+') or ''
+  if digits == '' and digit == '0' then return end -- no leading zeros
+  if #digits >= MAX_DIGITS then return end
+  setOperationValue(digits .. digit)
+end
+
+-- Removes the last digit typed
+function keypadBackspace()
+  local digits = string.match(buttonParameters.operationValueLabel.label, '%d+') or ''
+  if digits ~= '' then
+    setOperationValue(string.sub(digits, 1, -2))
+  end
+end
+
+----------------------------------------------------------------------------
+-- 5. FROM / TO / payout company selection
+--
+-- Clicking FROM, TO or SELECT COMPANY marks that slot as waiting (-1), and the
+-- next entity clicked fills it. Clicking an entity first and the slot after
+-- also works (waitForSelection).
+----------------------------------------------------------------------------
+
+-- How each selection slot looks when empty and when waiting for a click
+local slots = {
+  from    = {button = 'buttonFrom',          empty = 'FROM:',           waiting = 'SELECT WHO FROM', prefix = 'FROM:\n'},
+  to      = {button = 'buttonTo',            empty = 'TO:',             waiting = 'SELECT WHO TO',   prefix = 'TO:\n'},
+  payout  = {button = 'buttonPayoutCompany', empty = 'SELECT\nCOMPANY', waiting = 'SELECT\nCOMPANY', prefix = ''},
+}
+selected = {from = 0, to = 0, payout = 0}
+
+local function showSlot(slot, state)
+  local s = slots[slot]
+  local changes = {label = s.empty, color = LIGHT_GREY, font_color = BLACK}
+  if state == 'waiting' then
+    changes = {label = s.waiting, color = WHITE, font_color = BLACK}
+  elseif state == 'selected' then
+    local data = gameEntities[selected[slot]]
+    changes = {label = s.prefix .. data.name, color = data.color, font_color = data.font_color}
+  end
+  if slot == 'payout' then
+    changes.font_size = (state == 'selected') and 250 or 120
+  end
+  editBankButton(s.button, changes)
+end
+
+-- Clear the current transfer value, FROM, TO and payout company
+function resetOperations()
+  selected = {from = 0, to = 0, payout = 0}
+  waitForSelection = false
+  for slot in pairs(slots) do showSlot(slot, 'empty') end
+  editBankButton('operationValueLabel', {label = '$'})
+end
+
+-- Starts waiting for an entity click in a slot. Only one slot waits at a time.
+local function pressSlot(slot)
+  if waitForSelection then
+    selected[slot] = -1
+    selectEntity(lastSelected)
+    return
+  end
+  for other, value in pairs(selected) do
+    if other ~= slot and value == -1 then return end
+  end
+  selected[slot] = -1
+  showSlot(slot, 'waiting')
+end
+
+function buttonPressFrom() pressSlot('from') end
+function buttonPressTo() pressSlot('to') end
+function buttonPressPayoutCompany() pressSlot('payout') end
+
+-- Fills the waiting slot with the entity clicked
+function selectEntity(entity)
+  local slot = nil
+  if selected.from == -1 then
+    slot = 'from'
+  elseif selected.to == -1 then
+    slot = 'to'
+  elseif selected.payout == -1 and isCompany(entity) then
+    slot = 'payout'
+  end
+
+  if slot == nil then
+    lastSelected = entity
+    waitForSelection = true
+    return
+  end
+  selected[slot] = entity
+  waitForSelection = false
+  showSlot(slot, 'selected')
+  if slot == 'payout' then payoutTooltipUpdate() end
+end
+
+----------------------------------------------------------------------------
+-- 6. Money transfers
+----------------------------------------------------------------------------
+
+function buttonPressTransfer(obj, playerColor)
+  local value = getOperationValue()
+  if value == nil then
+    warn('Type a value greater than $0 first', playerColor)
+  elseif not hasTreasury(selected.from) or not hasTreasury(selected.to) then
+    warn('Select who pays (FROM) and who receives (TO) first', playerColor)
+  elseif selected.from == selected.to then
+    warn('FROM and TO are the same', playerColor)
+  elseif transferFunds(value, selected.to, selected.from, playerColor) then
+    operationValueClear()
+  end
+end
+
+-- Transfer values between target and source treasury.
+-- Only the Bank may go below $0 (that means the Bank is broken).
+-- Returns true if the transfer happened.
+function transferFunds(transferValue, target, source, playerColor)
+  local value = tonumber(transferValue)
+  if value == nil or value <= 0 then return false end
+  if not hasTreasury(target) or not hasTreasury(source) or target == source then return false end
+
+  local sourceEntity = gameEntities[source]
+  local targetEntity = gameEntities[target]
+  if source ~= BANK and sourceEntity.treasury < value then
+    warn(sourceEntity.name .. ' only has $' .. sourceEntity.treasury .. ', cannot pay $' .. value, playerColor)
+    return false
+  end
+
+  local bankBefore = gameEntities[BANK].treasury
+  targetEntity.treasury = targetEntity.treasury + value
+  sourceEntity.treasury = sourceEntity.treasury - value
+
+  updateTreasuryLabels()
+  local message = 'Transferred $' .. value .. ' from ' .. sourceEntity.name .. ' to ' .. targetEntity.name
+  printToAll(message)
+  insertToLog(message)
+
+  if bankBefore >= 0 and gameEntities[BANK].treasury < 0 then
+    broadcastToAll('The Bank is broken! ($' .. gameEntities[BANK].treasury .. ')', {1, 0.2, 0.2})
+    insertToLog('The Bank is broken')
+  end
+  return true
+end
+
+----------------------------------------------------------------------------
+-- 7. Dividends
+----------------------------------------------------------------------------
+
+-- Per share and retained values for a run. Runs are multiples of $10.
+function payoutValues(kind, runValue)
+  if kind == 'payfull' then
+    return runValue / 10, 0
+  elseif kind == 'payhalf' then
+    local half = runValue / 2
+    return (half + (half % 10)) / 10, half - (half % 10)
+  end
+  return 0, runValue -- withhold
+end
+
+function payoutTooltipUpdate()
+  local runValue = getOperationValue()
+  local company = selected.payout
+  local full, half, withhold = '', '', ''
+  if isCompany(company) and runValue ~= nil and shareCounts[FIRST_SEAT] ~= nil then
+    local companyName = gameEntities[company].name
+    local perShareFull = payoutValues('payfull', runValue)
+    local perShareHalf, retained = payoutValues('payhalf', runValue)
+
+    local fullLines, halfLines = {}, {}
+    for seat = FIRST_SEAT, LAST_SEAT do
+      local shares = shareCounts[seat][company]
+      if shares > 0 then
+        table.insert(fullLines, gameEntities[seat].name .. ' will be paid $' .. shares * perShareFull)
+        table.insert(halfLines, gameEntities[seat].name .. ' will be paid $' .. shares * perShareHalf)
+      end
+    end
+    local companyShares = shareCounts[company][company]
+    if companyShares > 0 then
+      table.insert(fullLines, companyName .. ' will be paid $' .. companyShares * perShareFull)
+    end
+    if companyShares > 0 or retained > 0 then
+      table.insert(halfLines, companyName .. ' will be paid $' .. (companyShares * perShareHalf + retained) ..
+        '\n($' .. companyShares * perShareHalf .. ' in company shares + $' .. retained .. ' retained)')
+    end
+    full = table.concat(fullLines, '\n')
+    half = table.concat(halfLines, '\n')
+    withhold = companyName .. ' will Withhold $' .. runValue
+  end
+  setTooltip('payFullButton', full)
+  setTooltip('payHalfButton', half)
+  setTooltip('WithholdButton', withhold)
+end
+
+function setTooltip(buttonName, tooltip)
+  if lastTooltips[buttonName] ~= tooltip then
+    lastTooltips[buttonName] = tooltip
+    editBankButton(buttonName, {tooltip = tooltip})
+  end
+end
+
+function payFullDividends(obj, playerColor) payDividends('payfull', playerColor) end
+function payHalfDividends(obj, playerColor) payDividends('payhalf', playerColor) end
+function withholdDividends(obj, playerColor) payDividends('withhold', playerColor) end
+
+function payDividends(kind, playerColor)
+  local runValue = getOperationValue()
+  local company = selected.payout
+  if not isCompany(company) then
+    warn('Select a company first', playerColor)
+    return
+  end
+  if runValue == nil then
+    warn('Type the run value first', playerColor)
+    return
+  end
+
+  local perShare, retained = payoutValues(kind, runValue)
+  -- Count again now, so a share moved in the last half second is counted right
+  for seat = FIRST_SEAT, LAST_SEAT do
+    transferFunds(countSharesNow(seat, company) * perShare, seat, BANK)
+  end
+  transferFunds(retained + countSharesNow(company, company) * perShare, company, BANK)
+  resetOperations()
+  payoutTooltipUpdate()
+end
+
+----------------------------------------------------------------------------
+-- 8. Game log
+----------------------------------------------------------------------------
+
+LOG_LINES_PER_PAGE = 12
+logPage = 1
+
+function nextLogPage() updateLog(logPage + 1) end
+function prevLogPage() updateLog(logPage - 1) end
+
+-- Adds a line at the top of the log and shows page 1
+function insertToLog(message)
+  table.insert(gameLog, 1, (#gameLog + 1) .. ' - ' .. message)
+  updateLog()
+end
+
+-- Shows or hides a log page arrow
+local function setLogArrow(buttonName, labelName, enabled)
+  local size = enabled and 200 or 0
+  editBankButton(buttonName, {width = size, height = size})
+  editBankButton(labelName, {font_color = enabled and BLACK or {128/255, 128/255, 128/255}})
+end
+
+-- Shows a page of the log. Without pageToShow it shows page 1.
+function updateLog(pageToShow)
+  local totalPages = math.max(1, math.ceil(#gameLog / LOG_LINES_PER_PAGE))
+  logPage = math.min(math.max(pageToShow or 1, 1), totalPages)
+
+  setLogArrow('prevLogPageButton', 'prevLogPageLabel', logPage > 1)
+  setLogArrow('nextLogPageButton', 'nextLogPageLabel', logPage < totalPages)
+
+  local first = 1 + (logPage - 1) * LOG_LINES_PER_PAGE
+  local last = math.min(#gameLog, first + LOG_LINES_PER_PAGE - 1)
+  local text = ''
+  for i = first, last do
+    text = text .. gameLog[i] .. '\n'
+  end
+  editBankButton('logPageLabel', {label = logPage .. ' / ' .. totalPages})
+  editBankButton('gameLogLabel', {label = text})
+end
+
+----------------------------------------------------------------------------
+-- 9. Zones and share counting
+--
+-- Every seat, company and the stock market has a scripting zone that follows
+-- its board. Share cards in the zone (loose or in a deck) are counted:
+-- 'PR Share' counts 1, 'PR President Share' counts 2.
+----------------------------------------------------------------------------
+
+local function closeEnough(a, b)
+  return math.abs(a.x - b.x) < 0.01 and math.abs(a.y - b.y) < 0.01 and math.abs(a.z - b.z) < 0.01
+end
+
+-- Moves the zone of an entity to its board, only if the board moved
+function syncZone(entity)
+  local data = gameEntities[entity]
+  local board = getObjectFromGUID(data.board)
+  local zone = getObjectFromGUID(data.zone or '')
+  if board == nil or zone == nil then return end
+  local position, rotation = board.getPosition(), board.getRotation()
+  if not closeEnough(position, zone.getPosition()) then zone.setPosition(position) end
+  if not closeEnough(rotation, zone.getRotation()) then zone.setRotation(rotation) end
+end
+
+-- Share value of a card name for one company
+function shareOfCard(cardName, company)
+  local name = gameEntities[company].name
+  if cardName == name .. ' Share' then return 1 end
+  if cardName == name .. ' President Share' then return 2 end
+  return 0
+end
+
+-- Counts the shares of every company in the zone of one holder
+function scanZone(holder)
+  local counts = {}
+  for company = FIRST_COMPANY, LAST_COMPANY do counts[company] = 0 end
+  local zone = getObjectFromGUID(gameEntities[holder].zone or '')
+  if zone == nil then return counts end
+
+  local function add(cardName)
+    for company = FIRST_COMPANY, LAST_COMPANY do
+      counts[company] = counts[company] + shareOfCard(cardName, company)
+    end
+  end
+
+  for _, object in ipairs(zone.getObjects()) do
+    if object.type == 'Card' then
+      add(object.getName())
+    elseif object.type == 'Deck' then
+      for _, card in ipairs(object.getObjects()) do add(card.name) end
+    end
+  end
+  return counts
+end
+
+function countSharesNow(holder, company)
+  return scanZone(holder)[company]
+end
+
+-- Number of shares of a company on a board, from the last refresh.
+-- parameters[1] is the holder entity, parameters[2] the company entity.
+function countShares(parameters)
+  local counts = shareCounts[parameters[1]]
+  if counts == nil then return countSharesNow(parameters[1], parameters[2]) end
+  return counts[parameters[2]]
+end
+
+-- The share list a board shows: a company board only shows its own shares
+local function shareList(holder)
+  local list = {}
+  for company = FIRST_COMPANY, LAST_COMPANY do
+    local count = shareCounts[holder][company]
+    if count > 0 and (not isCompany(holder) or company == holder) then
+      table.insert(list, {name = gameEntities[company].name, count = count})
+    end
+  end
+  return list
+end
+
+-- Sends the share list to a board, only if it changed
+local function pushShares(holder, list)
+  local key = ''
+  for _, item in ipairs(list) do key = key .. item.count .. item.name .. ';' end
+  if lastSharesPushed[holder] == key then return end
+  local board = getObjectFromGUID(gameEntities[holder].board)
+  if board ~= nil then
+    board.call('setShares', list)
+    lastSharesPushed[holder] = key
+  end
+end
+
+-- Recounts all shares and updates the labels on the boards that changed
+function updateShareCounts()
+  for _, holder in ipairs(shareHolders()) do
+    shareCounts[holder] = scanZone(holder)
+    pushShares(holder, shareList(holder))
+  end
+end
+
+----------------------------------------------------------------------------
+-- 10. New game
+----------------------------------------------------------------------------
+
+pendingPlayerCount = nil
+
+-- Asks for confirmation before resetting the game
+function askNewGame(playerCount)
+  pendingPlayerCount = playerCount
+  showNewGameConfirmation(true)
+end
+
+function confirmNewGame()
+  local playerCount = pendingPlayerCount
+  showNewGameConfirmation(false)
+  if playerCount ~= nil then newGame(playerCount) end
+end
+
+function cancelNewGame()
+  showNewGameConfirmation(false)
+end
+
+-- Swaps the four player count buttons for YES / NO buttons, and back
+function showNewGameConfirmation(show)
+  for playerCount = 2, 5 do
+    if show then
+      editBankButton('buttonPressNewGame' .. playerCount, {width = 0, height = 0, label = ''})
+    else
+      editBankButton('buttonPressNewGame' .. playerCount, {width = 1000, height = 400, label = playerCount .. ' Players'})
+    end
+  end
+  local yesNo = {confirmNewGameYes = 'YES', confirmNewGameNo = 'NO'}
+  for name, label in pairs(yesNo) do
+    if show then
+      editBankButton(name, {width = 1000, height = 400, label = label})
+    else
+      editBankButton(name, {width = 0, height = 0, label = ''})
+    end
+  end
+  if show then
+    editBankButton('newGameLabel', {label = 'Start a new ' .. pendingPlayerCount .. ' players game? Money and log will be reset'})
+  else
+    editBankButton('newGameLabel', {label = 'Start a New Game'})
+    pendingPlayerCount = nil
+  end
+end
+
+-- Resets treasury values and sets up a new game
+function newGame(playerCount)
+  broadcastToAll('Starting new ' .. playerCount .. ' players game')
+  gameLog = {}
+  insertToLog('Starting new ' .. playerCount .. ' players game')
+  for entity = FIRST_SEAT, BANK do
+    gameEntities[entity].treasury = 0
+  end
+  gameEntities[BANK].treasury = startingTreasuries.bank[playerCount]
+  insertToLog('Bank size set to $' .. startingTreasuries.bank[playerCount])
+  for seat = FIRST_SEAT, playerCount do
+    transferFunds(startingTreasuries.players[playerCount], seat, BANK)
+  end
+  resetOperations()
+  updateTreasuryLabels()
+end
