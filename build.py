@@ -6,12 +6,15 @@ Usage:
 
 It copies the base save and replaces the Lua script of each object listed in
 SCRIPTS (by GUID) with the file from scripts/. It also names the unnamed game
-pieces (cards, tokens, decks, zones), adds the missing B&O station tokens and\nthe trains of a 5 player game, and clears the Bank state so a 5 player game starts.
+pieces (cards, tokens, decks, zones), adds the missing B&O station tokens and\nthe trains of a 5 player game, clears the Bank state so the game starts uninitialized, and lays out the
+table (layout.py).
 Everything else (positions, assets, saved state) comes from the base save.
 """
 import json
 import os
 import sys
+
+import layout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS_DIR = os.path.join(HERE, 'scripts')
@@ -236,6 +239,7 @@ def main():
             walk(obj.get('ContainedObjects', []))
 
     walk(save['ObjectStates'])
+    placed = layout.apply(save)
     missing = (set(SCRIPTS) | set(OBJECT_NAMES)) - found
     if missing:
         sys.exit('Objects not found in the base save: ' + ', '.join(sorted(missing)))
@@ -243,7 +247,7 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(output)), exist_ok=True)
     with open(output, 'w', encoding='utf-8') as f:
         json.dump(save, f, indent=2, ensure_ascii=False)
-    print('Wrote', output, 'with', len(set(SCRIPTS)), 'object scripts,', named, 'named objects,', tokens, 'B&O tokens and', trains, 'trains')
+    print('Wrote', output, 'with', len(set(SCRIPTS)), 'object scripts,', named, 'named objects,', tokens, 'B&O tokens,', trains, 'trains and', placed, 'placed pieces')
 
 
 if __name__ == '__main__':
