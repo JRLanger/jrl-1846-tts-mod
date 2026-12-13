@@ -598,8 +598,15 @@ local function setupWorld()
       p.callback_function(card)
     end
   end
+  world.Wait = {frames = function(fn) fn() end, time = function(fn) fn() end}
+  world.getAllObjects = function()
+    local list = {}
+    for _, d in ipairs(world.groups) do table.insert(list, d) end
+    return list
+  end
   world.group = function(objects)
-    local deck = {cards = objects, shuffled = false}
+    local deck = {cards = objects, shuffled = false, type = 'Deck'}
+    function deck.getPosition() return objects[1].position end
     function deck.setName(n) deck.name = n end
     function deck.shuffle() deck.shuffled = true end
     table.insert(world.groups, deck)

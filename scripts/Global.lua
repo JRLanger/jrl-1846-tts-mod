@@ -90,8 +90,9 @@ TWO_PLAYER_GROUP_A = {'GT', 'NY', 'ER', 'PR'}
 TWO_PLAYER_GROUP_B = {'B&O', 'C&O', 'IC'}
 
 DRAFT_SPOT = {-2.33, -14.68}   -- centre of the private rows under the map
-CARD_DEPTH = 2.14              -- a card turned sideways
-SEAT_BOARD_HALF_DEPTH = 3.12
+-- The seat boards sit on the raised table rim; the Priority Deal goes on the
+-- felt just in front of the seat
+PRIORITY_DEAL_Z = -21.8
 MAP_Y = 1.2                    -- drop height for tokens on the map
 INACTIVE_TINT = {0.45, 0.45, 0.45}   -- tokens of removed corporations
 
@@ -211,7 +212,7 @@ function givePriorityDeal(playerCount, log)
   local board = object(SEAT_BOARDS[seat])
   if card ~= nil and board ~= nil then
     local position = board.getPosition()
-    card.setPosition({position.x, position.y + 1, position.z + SEAT_BOARD_HALF_DEPTH + 0.4 + CARD_DEPTH / 2})
+    card.setPosition({position.x, 1.2, PRIORITY_DEAL_Z})
     card.setRotation({0, 90, 0})
   end
   table.insert(log, 'Seat ' .. seat .. ' has the Priority Deal')
@@ -239,14 +240,22 @@ function makeDraftDeck(privatesInPlay, playerCount, log)
     card.setPosition({DRAFT_SPOT[1], 1 + 0.05 * i, DRAFT_SPOT[2]})
     card.setRotation({0, 90, 180})
   end
-  Wait.frames(function()
-    local decks = group(order)
-    if decks ~= nil and decks[1] ~= nil then
-      decks[1].setName('Private Draft')
-      decks[1].shuffle()
-    end
-  end, 5)
+  Wait.frames(function() group(order) end, 5)
+  -- TTS forms the deck a little later: name and shuffle it once it is there
+  Wait.time(nameDraftDeck, 1)
   table.insert(log, 'Draft deck: ' .. #privatesInPlay .. ' privates and ' .. playerCount .. ' player cards')
+end
+
+function nameDraftDeck()
+  for _, found in ipairs(getAllObjects()) do
+    local p = found.getPosition()
+    if found.type == 'Deck' and math.abs(p.x - DRAFT_SPOT[1]) < 1 and math.abs(p.z - DRAFT_SPOT[2]) < 1 then
+      found.setName('Private Draft')
+      found.shuffle()
+      return
+    end
+  end
+  broadcastToAll('Draft deck not formed: stack the privates and player cards by hand')
 end
 
 -- 2 players: no player cards; the kept privates of the group row close ranks
