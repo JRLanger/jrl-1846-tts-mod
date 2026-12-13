@@ -237,20 +237,22 @@ RULEBOOK_URL = 'https://gmtwebsiteassets.s3.us-west-2.amazonaws.com/1846/1846-RU
 
 
 def add_rulebook(save):
-    """Adds the rulebook as a TTS PDF on the left edge of the table, beside the
-    charters. Returns 1 if it added it."""
+    """Adds the rulebook as a TTS PDF on the left wooden edge of the table, beside
+    the charters, facing the seats. Locked and lying on the wood (top at y 1.70):
+    the PDF loads as a small square and grows when it arrives, and an unlocked
+    one flipped over as it grew. Returns 1 if it added it."""
     if any(obj.get('GUID') == RULEBOOK for obj in save['ObjectStates']):
         return 0
     save['ObjectStates'].append({
         'GUID': RULEBOOK, 'Name': 'Custom_PDF',
-        'Transform': {'posX': -53.5, 'posY': 1.0, 'posZ': 4.0, 'rotX': 0.0, 'rotY': 180.0, 'rotZ': 0.0,
+        'Transform': {'posX': -53.5, 'posY': 1.82, 'posZ': 4.0, 'rotX': 0.0, 'rotY': 180.0, 'rotZ': 0.0,
                       'scaleX': 2.6, 'scaleY': 1.0, 'scaleZ': 2.6},
         'Nickname': '1846 Rules (GMT Games, 2nd edition)',
         'Description': 'Official rulebook, loaded from GMT Games. Hover it and use the arrows to turn pages. '
                        'The 2nd edition adds three privates (Little Miami, Boomtown, Pork Production) '
                        'that are not in this table.',
         'GMNotes': '', 'ColorDiffuse': {'r': 1.0, 'g': 1.0, 'b': 1.0},
-        'Locked': False, 'Grid': False, 'Snap': False, 'IgnoreFoW': False, 'MeasureMovement': False,
+        'Locked': True, 'Grid': False, 'Snap': False, 'IgnoreFoW': False, 'MeasureMovement': False,
         'DragSelectable': True, 'Autoraise': True, 'Sticky': True, 'Tooltip': True,
         'GridProjection': False, 'HideWhenFaceDown': False, 'Hands': False,
         'CustomPDF': {'PDFUrl': RULEBOOK_URL, 'PDFPassword': '', 'PDFPage': 0, 'PDFPageOffset': 0},
