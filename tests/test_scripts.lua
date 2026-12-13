@@ -1096,7 +1096,7 @@ local function playDraft(world, env, choose, auction)
           check(math.abs(card.position.x - other.position.x) >= 3.1 or math.abs(card.position.z - other.position.z) >= 2.4, 'dealt cards lie apart')
         end
         check(card.rotation.z == 180, 'dealt cards face down')
-        check(card.interactable == false, 'players cannot touch the dealt cards')
+        check(card.interactable == false and card.tooltip == false and card.hide_when_face_down == true, 'players cannot touch the dealt cards nor see their names')
         check(card.position.z < env.DRAFT_SPOT[2] - 2.2, 'dealt cards lie below the deck')
       end
       local sum = 0
@@ -1105,7 +1105,7 @@ local function playDraft(world, env, choose, auction)
       local pile = env.draftPile()
       check(pile == nil or pile.interactable == false, 'players cannot touch the draft deck')
       for _, picks in pairs(d.picks) do
-        for _, pick in ipairs(picks) do check(world.objects[pick.guid].interactable == false, 'players cannot touch the picks') end
+        for _, pick in ipairs(picks) do check(world.objects[pick.guid].interactable == false and world.objects[pick.guid].tooltip == false, 'players cannot touch the picks nor see their names') end
       end
       env.draftPick(world.Player[color], nil, 'draftPick' .. choose(names, seat))
     elseif d.phase == 'auction' then
@@ -1187,7 +1187,7 @@ for _, playerCount in ipairs({3, 4, 5}) do
           check(inBag, what .. pick.name .. ' to the bag')
         else
           check(c.rotation.z == 0 and math.abs(c.position.x - env.seatX(seat, playerCount)) < 4 and c.position.z < -25, what .. pick.name .. ' face up on seat ' .. seat)
-          check(c.interactable == true, what .. pick.name .. ' can be handled after the reveal')
+          check(c.interactable == true and c.tooltip == true, what .. pick.name .. ' can be handled after the reveal')
         end
       end
     end

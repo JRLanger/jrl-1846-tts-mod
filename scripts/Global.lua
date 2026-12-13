@@ -696,9 +696,14 @@ local function pickSpot(seat, index)
   return {x + side * (5 + ((index - 1) % 3) * CARD_PITCH), 1.3, PRIORITY_DEAL_Z + math.floor((index - 1) / 3) * PICK_ROW_PITCH}
 end
 
--- While the draft runs, players cannot pick up, flip or move the draft cards
+-- While the draft runs, players cannot pick up, flip or move the draft cards,
+-- and hovering shows no tooltip (a locked card still showed its name).
+-- A face-down card always hides its name and face.
 local function setTouchable(object, touchable)
-  if object ~= nil then object.interactable = touchable end
+  if object == nil then return end
+  object.interactable = touchable
+  object.tooltip = touchable
+  object.hide_when_face_down = true
 end
 
 -- Every draft card still in play: the pile, the turn's cards and the picks

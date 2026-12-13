@@ -52,7 +52,7 @@ Com 3 a 5 jogadores, o draft (regras 3.2 a 3.23) começa sozinho quando o setup 
 - quando sobra só uma privada e nenhuma Player Card, ela é oferecida aberta, na ordem: cada passe baixa $10 e, a $0, o jogador da vez fica com ela (regra 3.22);
 - no fim, as privadas viram para cima no assento de cada um, o Bank cobra cada preço (Big 4 $100 e Michigan Southern $140, já com a dívida) e as Player Cards vão para o saco;
 - durante o draft o Bank não dá o dinheiro inicial da Big 4 e da Michigan Southern, para não revelar quem ficou com elas; o dinheiro entra depois da revelação;
-- enquanto o draft corre, ninguém consegue pegar, virar ou mover o baralho, as cartas da fila e as escolhidas; elas voltam ao normal na revelação ou com "Draft by hand";
+- enquanto o draft corre, ninguém consegue pegar, virar ou mover o baralho, as cartas da fila e as escolhidas, nem ver o nome delas passando o mouse; elas voltam ao normal na revelação ou com "Draft by hand";
 - um assento sem ninguém sentado é jogado pelo host (dá para testar sozinho);
 - o botão "Draft by hand", no topo da tela, desliga o draft automático; o save guarda um draft em andamento.
 
