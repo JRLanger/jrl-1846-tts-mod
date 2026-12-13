@@ -650,8 +650,15 @@ local function setupWorld()
     function p.setPosition(v) p.position = vec(v[1], v[2], v[3]) end
     function p.setRotation(v) p.rotation = vec(v[1], v[2], v[3]) end
     function p.setColorTint(c) p.tint = c end
-    function p.setPositionSmooth(v) p.position = vec(v[1], v[2], v[3]) end
+    function p.setPositionSmooth(v)
+      p.position = vec(v[1], v[2], v[3])
+      world.moveTick = (world.moveTick or 0) + 1
+      p.movedAt = world.moveTick
+      p.maxY = math.max(p.maxY or 0, v[2])
+      if not p.locked then p.movedUnlocked = true end
+    end
     function p.setLock(v) p.locked = v end
+    function p.getLock() return p.locked == true end
     function p.call(name, parameters) if name == 'setPlayerName' then p.playerName = parameters[1] or false end end
     function p.setRotationSmooth(v) p.rotation = vec(v[1], v[2], v[3]) end
     function p.destruct() p.destroyed = true; world.objects[guid] = nil end
@@ -842,6 +849,7 @@ for _, playerCount in ipairs({2, 3, 4, 5}) do
         local home = world.objects[c.tokens[1]]
         check(home ~= nil and home.position.x == c.home[1] and home.position.z == c.home[2] and home.tint ~= nil,
           what .. name .. ' grey token on its home city')
+        check(home.maxY >= env.CRUISE_Y and not home.movedUnlocked and not home.locked, what .. name .. ' home token crosses above the table, locked')
         local placed = playerCount == 2 and 2 or 1
         if playerCount == 2 then
           local block = world.objects[c.tokens[2]]
@@ -873,6 +881,14 @@ for _, playerCount in ipairs({2, 3, 4, 5}) do
           local token = world.objects[guid]
           check(math.abs(token.position.x - (x - 4 + i)) < 0.001 and math.abs(token.position.z - (z + 1.5)) < 0.001, what .. name .. ' token ' .. i .. ' moved with the charter')
         end
+        if charter.movedAt ~= nil then
+          check(charter.maxY >= env.CRUISE_Y and not charter.movedUnlocked and not charter.locked, what .. name .. ' charter crosses above the table, locked, and ends unlocked')
+          for _, guid in ipairs({c.shares, c.tokens[1]}) do
+            local piece = world.objects[guid]
+            check(piece.movedAt > charter.movedAt and piece.position.y > charter.position.y, what .. name .. ' pieces land on the charter after it moves')
+            check(piece.maxY >= env.HOVER_Y and not piece.movedUnlocked and not piece.locked, what .. name .. ' pieces wait above it, locked, and end unlocked')
+          end
+        end
         slot = slot + 1
       end
     end
@@ -883,6 +899,13 @@ for _, playerCount in ipairs({2, 3, 4, 5}) do
       check(board.position.x == x and math.abs(board.position.z - independentZ) < 0.001, what .. 'independent ' .. column .. ' under the charters')
       check(math.abs(world.objects[independent.pieces[1]].position.z - (independentZ - 1.5)) < 0.001, what .. 'independent ' .. column .. ' 2-train moved with it')
       check(math.abs(world.objects[independent.pieces[2]].position.x - (x - 4)) < 0.001, what .. 'independent ' .. column .. ' token moved with it')
+      if board.movedAt ~= nil then
+        check(board.maxY >= env.CRUISE_Y and not board.movedUnlocked and not board.locked, what .. 'independent ' .. column .. ' crosses above the table, locked')
+        for _, guid in ipairs(independent.pieces) do
+          local piece = world.objects[guid]
+          check(piece.movedAt > board.movedAt and piece.position.y > board.position.y, what .. 'independent ' .. column .. ' pieces land on it after it moves')
+        end
+      end
     end
     check((logged('Charters closed up') ~= nil) == (#report.removed > 0), what .. 'charter grid step logged when needed')
 
@@ -994,6 +1017,7 @@ local function draftWorld(playerCount, privates, seatedColors)
     function c.setPosition(v) c.position = vec(v[1], v[2], v[3]) end
     function c.setPositionSmooth(v) c.position = vec(v[1], v[2], v[3]) end
     function c.setLock(v) c.locked = v end
+    function c.getLock() return c.locked == true end
     function c.setRotation(v) c.rotation = vec(v[1], v[2], v[3]) end
     world.objects[c.guid] = c
     return c
@@ -1007,6 +1031,7 @@ local function draftWorld(playerCount, privates, seatedColors)
     function d.getQuantity() return #d.cards end
     function d.setPositionSmooth(v) d.position = vec(v[1], v[2], v[3]) end
     function d.setLock(v) d.locked = v end
+    function d.getLock() return d.locked == true end
     function d.getObjects()
       local list = {}
       for _, c in ipairs(d.cards) do table.insert(list, {name = c.name, guid = c.guid}) end

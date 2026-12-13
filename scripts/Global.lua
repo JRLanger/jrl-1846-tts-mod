@@ -230,7 +230,32 @@ local function bagSpot(height)
   return {p.x, p.y + (height or 3), p.z}
 end
 
--- Glides a piece to the Removed at setup bag, then puts it in.
+CRUISE_Y = 4     -- pieces cross the table at this height, above every board and piece
+HOVER_Y = 6      -- the pieces of a board that moves wait here while it crosses
+
+-- Moves a piece without touching anything on the way: locked (so nothing
+-- pushes it and it pushes nothing), up, across at CRUISE_Y, down to (x, y, z).
+-- Sliding along the table pushed boards and tokens out of place. Then the
+-- piece gets its lock back and after() runs.
+local function travel(piece, x, y, z, rotation, after)
+  local wasLocked = piece.getLock()
+  local from = piece.getPosition()
+  piece.setLock(true)
+  piece.setPositionSmooth({from.x, CRUISE_Y, from.z}, false, false)
+  Wait.time(function()
+    piece.setPositionSmooth({x, CRUISE_Y, z}, false, false)
+    if rotation ~= nil then piece.setRotationSmooth(rotation, false, false) end
+    Wait.time(function()
+      piece.setPositionSmooth({x, y, z}, false, false)
+      Wait.time(function()
+        piece.setLock(wasLocked)
+        if after ~= nil then after() end
+      end, MOVE_TIME)
+    end, MOVE_TIME)
+  end, MOVE_TIME)
+end
+
+-- Takes a piece over the table to the Removed at setup bag, then puts it in.
 -- delay: seconds to wait before it starts moving.
 local function stow(guid, delay)
   local piece = object(guid)
@@ -238,12 +263,11 @@ local function stow(guid, delay)
   Wait.time(function()
     local spot = bagSpot()
     if spot == nil then return end
-    piece.setPositionSmooth(spot, false, false)
-    Wait.time(function()
+    travel(piece, spot[1], spot[2], spot[3], nil, function()
       piece.setLock(false)   -- the seat boards are locked
       local bag = getObjectFromGUID(REMOVED_BAG)
       if bag ~= nil then bag.putObject(piece) end
-    end, MOVE_TIME)
+    end)
   end, delay or 0)
 end
 
@@ -260,7 +284,7 @@ local function placeToken(guid, spot)
   local token = object(guid)
   if token == nil then return end
   token.setColorTint(INACTIVE_TINT)
-  glide(token, spot[1], MAP_Y, spot[2], {0, 180, 0})
+  travel(token, spot[1], MAP_Y, spot[2], {0, 180, 0})
 end
 
 -- x of a seat when playerCount seats share the table edge evenly
@@ -338,21 +362,43 @@ function removeCorporation(name, withBlocking)
   return line
 end
 
--- Slides a board and the pieces on it so the board ends at (x, z)
+PIECE_LIFT = 0.6   -- pieces land this much above where they were, and drop onto their board
+
+-- Moves a board and the pieces on it so the board ends at (x, z): the pieces
+-- rise and wait in the air, the board crosses and lands, then the pieces come
+-- down onto it. (Sliding them together left pieces under boards.)
 local function moveBoard(boardGuid, pieceGuids, x, z)
   local board = object(boardGuid)
   if board == nil then return end
   local from = board.getPosition()
   local dx, dz = x - from.x, z - from.z
   if math.abs(dx) < 0.01 and math.abs(dz) < 0.01 then return end
-  glide(board, x, from.y, z)
+  -- Where each piece goes, read before anything moves
+  local moves = {}
   for _, guid in ipairs(pieceGuids) do
     local piece = getObjectFromGUID(guid)
     if piece ~= nil then
       local p = piece.getPosition()
-      glide(piece, p.x + dx, p.y, p.z + dz)
+      table.insert(moves, {piece = piece, x = p.x + dx, y = p.y + PIECE_LIFT, z = p.z + dz})
     end
   end
+  for _, move in ipairs(moves) do
+    local p = move.piece.getPosition()
+    move.wasLocked = move.piece.getLock()
+    move.piece.setLock(true)
+    move.piece.setPositionSmooth({p.x, HOVER_Y, p.z}, false, false)
+  end
+  Wait.time(function()
+    travel(board, x, from.y, z, nil, function()
+      for _, move in ipairs(moves) do move.piece.setPositionSmooth({move.x, HOVER_Y, move.z}, false, false) end
+      Wait.time(function()
+        for _, move in ipairs(moves) do move.piece.setPositionSmooth({move.x, move.y, move.z}, false, false) end
+        Wait.time(function()
+          for _, move in ipairs(moves) do move.piece.setLock(move.wasLocked) end
+        end, MOVE_TIME)
+      end, MOVE_TIME)
+    end)
+  end, MOVE_TIME)
 end
 
 -- After removals: the charters left fill the grid with no gaps

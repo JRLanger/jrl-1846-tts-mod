@@ -21,7 +21,7 @@ python3 Mod/build.py "Save Games/Publicado 2018-10-15 (Workshop 1539180846)/1539
 O mod está publicado no Steam Workshop como "1846 - The Race for the Midwest" (item 1539180846).
 Use como base o save dessa publicação, guardado em `Save Games/` (fora deste repositório).
 
-O build copia o save base, troca os scripts, dá nome às peças, completa as peças de um jogo de 5 jogadores, põe o saco "Removed at setup", faz as privadas e as Player Cards esconderem nome e face quando viradas para baixo (também no draft à mão), trava os tabuleiros dos assentos (uma tecla ou um clique perdido não os apaga nem arrasta; os scripts ainda os movem), limpa o estado do Bank (o jogo começa sem iniciar) e arruma a mesa. Ele confere se todo GUID citado no `Global.lua` existe no save. Os assets vêm do save base.
+O build copia o save base, troca os scripts, dá nome às peças, completa as peças de um jogo de 5 jogadores, põe o saco "Removed at setup" e o livro de regras (um PDF do TTS que carrega a 2ª edição, de 2021, do site da GMT; ela traz a variante de 2 jogadores e cita três privadas que este mod não tem), faz as privadas e as Player Cards esconderem nome e face quando viradas para baixo (também no draft à mão), trava os tabuleiros dos assentos (uma tecla ou um clique perdido não os apaga nem arrasta; os scripts ainda os movem), limpa o estado do Bank (o jogo começa sem iniciar) e arruma a mesa. Ele confere se todo GUID citado no `Global.lua` existe no save. Os assets vêm do save base.
 
 A arrumação da mesa fica em `layout.py`: cada grupo de peças tem uma posição exata (fichas nos círculos das cartas das companhias, trens nas caixas das fases do mapa, privadas na ordem do setup, tiles por cor). As medidas foram tiradas no TTS e nas imagens; os comentários do arquivo explicam cada uma.
 Para jogar, gere o `.json` direto na pasta de saves do TTS. No Mac ela é `~/Library/Tabletop Simulator/Saves`; no Windows, `Documents/My Games/Tabletop Simulator/Saves`.
@@ -37,7 +37,7 @@ Na mesa ainda não iniciada, escolher o número de jogadores no The Bank faz o s
 - 3 a 5 jogadores: embaralha as privadas em jogo com uma Player Card por jogador num baralho virado para baixo ("Private Draft"); 2 jogadores: deixa as privadas abertas numa fila;
 - tudo o que sai vai para o saco "Removed at setup"; os botões dos assentos e das companhias removidos ficam desligados no The Bank.
 
-O setup anda devagar, um passo a cada 2 segundos: as peças deslizam até o saco ou até o mapa, e cada passo aparece na tela e no log do The Bank.
+O setup anda devagar, um passo a cada 2 segundos: as peças sobem, atravessam a mesa por cima de tudo (travadas, para não empurrar nada) e descem no saco ou no mapa; quando uma carta de companhia muda de lugar, as peças dela esperam no ar e descem sobre ela depois, e cada passo aparece na tela e no log do The Bank.
 
 Quem quiser montar a mesa à mão ou com regras da casa desliga o botão "Auto setup" no The Bank antes de escolher o número de jogadores: aí só o dinheiro é preparado.
 
