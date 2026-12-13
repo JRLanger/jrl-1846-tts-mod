@@ -15,7 +15,9 @@
 --     (and, with 2 players, a grey blocking token in a second city)
 --   * closes up the charter grid
 --   * removes trains down to the counts printed on the map (rule 2.4)
---   * gives the Priority Deal card to a random seat (rule 2.1)
+--   * seating draw: shuffles the seated players into seats 1 to N and gives
+--     the Priority Deal to seat 1 (rule 2.1); without exactly N seated
+--     players it leaves them and gives the Priority Deal to a random seat
 --   * 3-5 players: shuffles the privates in play with one player card per
 --     player into a face-down draft deck (rule 2.5)
 --   * 2 players: leaves the privates face up, in one row
@@ -89,6 +91,8 @@ PRIORITY_DEAL = '9dbf1b'
 SEAT_BOARDS = {'dbf0d5', '1bcbb3', '78805b', '3f5103', '28fb48'}
 SEAT_ZONES = {'1bcaf0', '90cb08', '91956e', 'fd9fc1', 'f282f1'}
 SEAT_COLORS = {'White', 'Red', 'Green', 'Yellow', 'Blue'}   -- player hand of each seat
+-- Colors players pass through while the seating draw swaps them around
+SPARE_COLORS = {'Brown', 'Orange', 'Teal', 'Purple', 'Pink'}
 -- The 5 seats fill the table edge at 21.3 apart; fewer seats share the same length
 TABLE_LENGTH = 5 * 21.3
 BANK = 'b539bd'
@@ -147,6 +151,17 @@ function pickRandom(list, count)
     table.insert(chosen[i] and picked or kept, item)
   end
   return picked, kept
+end
+
+-- A copy of list in random order
+function shuffled(list)
+  local copy = {}
+  for i, item in ipairs(list) do copy[i] = item end
+  for i = #copy, 2, -1 do
+    local j = math.random(i)
+    copy[i], copy[j] = copy[j], copy[i]
+  end
+  return copy
 end
 
 local function contains(list, item)
@@ -369,13 +384,56 @@ function removePlayerCards(playerCount)
   return 'Player cards in play: 1 to ' .. playerCount .. ' (removed ' .. join(numbers) .. ')'
 end
 
-function givePriorityDeal(playerCount)
-  local seat = math.random(playerCount)
+-- Seating draw (rule 2.1): the players at the table are shuffled into seats
+-- 1 to playerCount, which is the play order. Returns true if it drew; when
+-- the number of seated players is not playerCount it leaves everyone where
+-- they are.
+function seatingDraw(playerCount)
+  local seated = {}
+  for _, color in ipairs(getSeatedPlayers and getSeatedPlayers() or {}) do
+    if color ~= 'Grey' and color ~= 'Black' then table.insert(seated, color) end
+  end
+  if #seated ~= playerCount then
+    return false, 'No seating draw: ' .. #seated .. ' players seated for a ' .. playerCount ..
+      ' player game; play order is the seat order, Priority Deal to a random seat'
+  end
+  -- A Player object belongs to a color, not to a person: track each person's color
+  local drawn = shuffled(seated)   -- every player's color, in random order
+  local current, names = {}, {}
+  for seat, color in ipairs(drawn) do
+    current[seat] = color
+    names[seat] = 'Seat ' .. seat .. ' ' .. (Player[color].steam_name or color)
+  end
+  -- Move everyone out of the seat colors first, so no two players need the same color
+  local targets = {}
+  for seat = 1, playerCount do targets[SEAT_COLORS[seat]] = true end
+  local free = {}
+  local taken = {}
+  for _, color in ipairs(seated) do taken[color] = true end
+  for _, color in ipairs(SPARE_COLORS) do
+    if not taken[color] then table.insert(free, color) end
+  end
+  for seat, color in ipairs(current) do
+    if targets[color] then
+      local spare = table.remove(free, 1)
+      Player[color].changeColor(spare)
+      current[seat] = spare
+    end
+  end
+  Wait.time(function()
+    for seat, color in ipairs(current) do Player[color].changeColor(SEAT_COLORS[seat]) end
+  end, 0.5)
+  return true, 'Seating draw (play order): ' .. join(names)
+end
+
+function givePriorityDeal(playerCount, firstSeat)
+  local seat = firstSeat or math.random(playerCount)
   local card = object(PRIORITY_DEAL)
   local board = object(SEAT_BOARDS[seat])
   if card ~= nil and board ~= nil then
     glide(card, seatX(seat, playerCount), 1.2, PRIORITY_DEAL_Z, {0, 90, 0})
   end
+  if firstSeat ~= nil then return seat, 'Seat ' .. seat .. ', the first player, gets the Priority Deal' end
   return seat, 'Seat ' .. seat .. ' gets the Priority Deal'
 end
 
@@ -391,7 +449,7 @@ function makeDraftDeck(privatesInPlay, playerCount)
     if card ~= nil then table.insert(cards, card) end
   end
   -- One by one onto a stack in random order, then make the deck once they are in place
-  local order = pickRandom(cards, #cards)
+  local order = shuffled(cards)
   for i, card in ipairs(order) do
     Wait.time(function()
       glide(card, DRAFT_SPOT[1], 1 + 0.05 * i, DRAFT_SPOT[2], {0, 90, 180})
@@ -491,7 +549,13 @@ function setupTable(parameters)
 
   local steps = {}
   local function step(fn) table.insert(steps, fn) end
+  local drew = false
   step(function() return 'Setting up the table for ' .. playerCount .. ' players' end)
+  step(function()
+    local line
+    drew, line = seatingDraw(playerCount)
+    return line
+  end)
   if playerCount < #SEAT_BOARDS then step(function() return removeSeats(playerCount) end) end
   for _, name in ipairs(removedBlue) do step(function() return removePrivate(name, 'blue square') end) end
   for _, name in ipairs(removedOrange) do step(function() return removePrivate(name, 'orange circle') end) end
@@ -500,7 +564,7 @@ function setupTable(parameters)
   step(function() return removeTrains(playerCount) end)
   step(function() return removePlayerCards(playerCount) end)
   step(function()
-    local _, line = givePriorityDeal(playerCount)
+    local _, line = givePriorityDeal(playerCount, drew and 1 or nil)
     return line
   end)
   if twoPlayers then

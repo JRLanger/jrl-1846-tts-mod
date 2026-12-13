@@ -612,18 +612,35 @@ local function setupWorld()
   piece(env.PRIORITY_DEAL)
   for i, guid in ipairs(env.SEAT_BOARDS) do piece(guid, (i - 3) * 21.3, -27.57) end
   for _, guid in ipairs(env.SEAT_ZONES) do piece(guid) end
-  world.hands = {}
-  world.Player = {}
+  -- Players: hands of the seat colors, and who sits where (world.seated[color] = name).
+  -- changeColor fails if the color is taken, like TTS. getHandTransform returns a copy.
+  world.hands, world.seated = {}, {}
   for i, color in ipairs(env.SEAT_COLORS) do
     world.hands[color] = {position = vec((i - 3) * 21.3, 1, -27.57), rotation = vec(0, 0, 0), scale = vec(1, 1, 1)}
-    world.Player[color] = {
-      getHandTransform = function()  -- a copy, like TTS
+  end
+  world.getSeatedPlayers = function()
+    local list = {}
+    for color in pairs(world.seated) do table.insert(list, color) end
+    table.sort(list)
+    return list
+  end
+  world.Player = setmetatable({}, {__index = function(_, color)
+    return {
+      color = color, steam_name = world.seated[color],
+      getHandTransform = function()
         local h = world.hands[color]
+        if h == nil then return nil end
         return {position = vec(h.position.x, h.position.y, h.position.z), rotation = h.rotation, scale = h.scale}
       end,
       setHandTransform = function(t) world.hands[color] = t end,
+      changeColor = function(target)
+        local name = world.seated[color]
+        if name == nil or world.seated[target] ~= nil then return false end
+        world.seated[target], world.seated[color] = name, nil
+        return true
+      end,
     }
-  end
+  end})
   local counts = env.TRAIN_COUNTS[5]
   for phase, guid in ipairs(env.TRAIN_DECKS) do
     local d = piece(guid)
@@ -667,7 +684,7 @@ for _, playerCount in ipairs({2, 3, 4, 5}) do
   for seed = 1, 20 do
     math.randomseed(seed)
     local world, env, bag = setupWorld()
-    env.os = nil  -- keep the test seed
+    env.os = {}  -- no os.time: keep the test seed
     local report = env.setupTable({playerCount})
     local what = playerCount .. ' players, seed ' .. seed .. ': '
     local lines = world.bank.lines
@@ -811,6 +828,54 @@ for _, playerCount in ipairs({2, 3, 4, 5}) do
       end
     end
   end
+end
+
+-- Seating draw: the seated players end up in seats 1 to N, in random order
+for _, case in ipairs({
+  {count = 3, start = {White = 'Ana', Pink = 'Bruno', Red = 'Carla'}},
+  {count = 2, start = {Red = 'Ana', White = 'Bruno'}},
+  {count = 5, start = {White = 'A', Red = 'B', Green = 'C', Yellow = 'D', Blue = 'E'}},
+  {count = 4, start = {Orange = 'A', Brown = 'B', Teal = 'C', Purple = 'D'}},
+}) do
+  local orders = {}
+  for seed = 1, 30 do
+    math.randomseed(seed)
+    local world, env = setupWorld()
+    env.os = {}
+    for color, name in pairs(case.start) do world.seated[color] = name end
+    env.setupTable({case.count})
+    local what = case.count .. ' seated players, seed ' .. seed .. ': '
+    local names, order = {}, ''
+    for seat = 1, case.count do
+      local name = world.seated[env.SEAT_COLORS[seat]]
+      check(name ~= nil, what .. 'seat ' .. seat .. ' has a player')
+      if name ~= nil then names[name] = true; order = order .. name .. ' ' end
+    end
+    local kept = 0
+    for _, name in pairs(case.start) do if names[name] then kept = kept + 1 end end
+    check(kept == case.count, what .. 'every player got a seat')
+    orders[order] = true
+    local line
+    for _, l in ipairs(world.bank.lines) do if l:find('Seating draw', 1, true) then line = l end end
+    check(line ~= nil and line:find('Seat 1 ' .. tostring(world.seated.White), 1, true) ~= nil, what .. 'draw logged with the order, got ' .. tostring(line))
+    local pd = world.objects[env.PRIORITY_DEAL]
+    check(pd.position.x == env.seatX(1, case.count), what .. 'Priority Deal to seat 1')
+  end
+  local different = 0
+  for _ in pairs(orders) do different = different + 1 end
+  check(different > 1, case.count .. ' seated players: the draw gives different orders')
+end
+
+do -- wrong number of seated players: no draw, players stay, random Priority Deal
+  math.randomseed(7)
+  local world, env = setupWorld()
+  env.os = {}
+  world.seated = {White = 'Ana', Red = 'Bruno'}
+  env.setupTable({3})
+  check(world.seated.White == 'Ana' and world.seated.Red == 'Bruno', 'players stay when the count does not match')
+  local found = false
+  for _, l in ipairs(world.bank.lines) do if l:find('No seating draw: 2 players seated for a 3 player game', 1, true) then found = true end end
+  check(found, 'log explains why there is no seating draw')
 end
 
 print(string.format('%d passed, %d failed', passed, failures))
