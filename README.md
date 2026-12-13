@@ -21,8 +21,18 @@ python3 Mod/build.py "Save Games/Publicado 2018-10-15 (Workshop 1539180846)/1539
 O mod está publicado no Steam Workshop como "1846 - The Race for the Midwest" (item 1539180846).
 Use como base o save dessa publicação, guardado em `Save Games/` (fora deste repositório).
 
-O build copia o save base e troca só os scripts. Posições, assets e estado salvo vêm do save base.
+O build copia o save base, troca os scripts, dá nome às peças, completa as peças de um jogo de 5 jogadores e limpa o estado do Bank (o jogo começa sem iniciar). Posições e assets vêm do save base.
 Para jogar, gere o `.json` direto na pasta de saves do TTS. No Mac ela é `~/Library/Tabletop Simulator/Saves`; no Windows, `Documents/My Games/Tabletop Simulator/Saves`.
+
+## Versões
+
+A versão muda só quando um lote vai para o Workshop. Entre uploads, os builds usam a próxima versão e sobrescrevem a pasta `Save Games/<versão> - Em desenvolvimento`.
+Cada upload ganha uma tag no git (`v0.18`, `v0.22`…), para que qualquer versão publicada possa ser gerada de novo.
+
+| Versão | Workshop | Commit |
+|---|---|---|
+| v0.18 | publicada em 2026-12-12 | tag `v0.18` |
+| v0.22 | em desenvolvimento | — |
 
 ## Testes
 
