@@ -67,8 +67,8 @@ PRIVATE_ROWS = [
     # blue square group, then orange circle group (setup removes from these)
     ['Steamboat Company', 'Meat Packing Company', 'Tunnel Blasting Company',
      'Lake Shore Line', 'Michigan Central', 'Ohio & Indiana'],
-    # one pass per player, and the priority deal
-    ['Pass 1', 'Pass 2', 'Pass 3', 'Pass 4', 'Pass 5', 'Priority Deal'],
+    # one player card per player, and the priority deal
+    ['Player Card 1', 'Player Card 2', 'Player Card 3', 'Player Card 4', 'Player Card 5', 'Priority Deal'],
 ]
 PRIVATE_ROW_Z = [MAP_Z0 - 0.7 - CARD_D / 2]
 PRIVATE_ROW_Z.append(PRIVATE_ROW_Z[0] - CARD_D - 0.8)
@@ -124,6 +124,10 @@ SEAT_Z = -27.57
 SEAT_PITCH = 21.3
 SEATS = [('dbf0d5', '1bcaf0', 'White'), ('1bcbb3', '90cb08', 'Red'), ('78805b', '91956e', 'Green'),
          ('3f5103', 'fd9fc1', 'Yellow'), ('28fb48', 'f282f1', 'Blue')]
+
+
+# Bag for the pieces the setup removes: left of the private rows
+REMOVED_BAG = ('ba9001', -34.75, -16.5)
 
 
 def _place(obj, x, z, rot_y=None, flat=True):
@@ -225,6 +229,10 @@ def apply(save):
         z -= ((len(group) - 1) // HEX_COLUMNS + 1) * HEX_PITCH_Z + HEX_GROUP_GAP
     if tiles:
         raise ValueError('Map tiles with no colour group: %s' % sorted(tiles))
+
+    guid, x, z = REMOVED_BAG
+    if guid in by_guid:
+        put(guid, x, z, 180.0)
 
     # Seats, their zones and the player hands
     hands = {h['Color']: h for h in save['Hands']['HandTransforms']}

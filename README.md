@@ -9,7 +9,7 @@ Os scripts Lua do mod ficam em `scripts/`. Edite estes arquivos, não os saves.
 | `Company.lua` | B&O, C&O, ER, GT, IC, NY, PR |
 | `StockMarket.lua` | Stock Market |
 | `Private.lua` | Big 4 e Michigan Southern (`{{NAME}}` vira o nome no build) |
-| `Global.lua` | vazio de propósito: a lógica fica no The Bank |
+| `Global.lua` | Global: arruma a mesa para o número de jogadores (remoções, trens, Priority Deal, baralho do draft das privadas). O The Bank chama na primeira escolha de número de jogadores |
 | `Board.lua`, `BoardCabinet.lua`, `Extend.lua`, `Table.lua` | mesa e tabuleiro (sem mudanças desde a 0.12) |
 
 ## Gerar um save
@@ -21,10 +21,22 @@ python3 Mod/build.py "Save Games/Publicado 2018-10-15 (Workshop 1539180846)/1539
 O mod está publicado no Steam Workshop como "1846 - The Race for the Midwest" (item 1539180846).
 Use como base o save dessa publicação, guardado em `Save Games/` (fora deste repositório).
 
-O build copia o save base, troca os scripts, dá nome às peças, completa as peças de um jogo de 5 jogadores, limpa o estado do Bank (o jogo começa sem iniciar) e arruma a mesa. Os assets vêm do save base.
+O build copia o save base, troca os scripts, dá nome às peças, completa as peças de um jogo de 5 jogadores, põe o saco "Removed at setup", limpa o estado do Bank (o jogo começa sem iniciar) e arruma a mesa. Ele confere se todo GUID citado no `Global.lua` existe no save. Os assets vêm do save base.
 
 A arrumação da mesa fica em `layout.py`: cada grupo de peças tem uma posição exata (fichas nos círculos das cartas das companhias, trens nas caixas das fases do mapa, privadas na ordem do setup, tiles por cor). As medidas foram tiradas no TTS e nas imagens; os comentários do arquivo explicam cada uma.
 Para jogar, gere o `.json` direto na pasta de saves do TTS. No Mac ela é `~/Library/Tabletop Simulator/Saves`; no Windows, `Documents/My Games/Tabletop Simulator/Saves`.
+
+## Setup automático
+
+Na mesa ainda não iniciada, escolher o número de jogadores no The Bank faz o setup das regras (seções 2 e 3 do livro de regras da GMT, 2016) e, com 2 jogadores, da variante de Tom Lehmann:
+
+- remove privadas e companhias ao acaso por grupo (laranja, azul, verde; com 2 jogadores, uma de {GT, NY, ER, PR} e uma de {B&O, C&O, IC}). A companhia removida deixa uma ficha cinza na cidade de origem e, com 2 jogadores, outra na cidade bloqueada;
+- tira os trens a mais (5/6/7, 4/5/6 e 3/4/5 para 3/4/5 jogadores; 5/5/3/4 com 2);
+- dá o Priority Deal a um assento ao acaso;
+- 3 a 5 jogadores: embaralha as privadas em jogo com uma Player Card por jogador num baralho virado para baixo ("Private Draft"); 2 jogadores: deixa as privadas abertas numa fila;
+- tudo o que sai vai para o saco "Removed at setup"; os botões das companhias removidas ficam desligados no The Bank.
+
+Um New Game depois disso só zera o dinheiro e o log. Para mudar o número de jogadores, carregue o save de novo.
 
 ## Versões
 
@@ -36,6 +48,10 @@ Cada upload ganha uma tag no git (`v0.18`, `v0.22`…), para que qualquer versã
 | v0.18 | publicada em 2026-12-12 | tag `v0.18` |
 | v0.22 | publicada em 2026-12-12 | tag `v0.22` |
 | v0.23 | em desenvolvimento | — |
+
+## Ideias futuras
+
+- Limites de ações e de certificados aplicados pelo Bank: hoje o código não confere nada. Regra normal: até 60% de uma companhia por jogador; certificados por número de jogadores (tabela no mapa). Variante de 2 jogadores: 70% e 19 certificados (16 depois que uma companhia fecha).
 
 ## Testes
 

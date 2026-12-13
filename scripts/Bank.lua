@@ -1,4 +1,4 @@
--- The Bank - JRL 1846 - v0.22
+-- The Bank - JRL 1846 - v0.23
 -- Keeps the money of every seat, company and private, pays dividends,
 -- counts the shares on each board and keeps the game log.
 --
@@ -15,7 +15,7 @@
 --  10. New game
 --
 -- TODO Add certificate limits to Player boards
--- TODO Add scripted Train Limits and Draft setup
+-- TODO Add scripted Train Limits
 -- TODO Cancel selection process if anything else is clicked
 -- TODO Highlight (maybe a blinking effect with color and timers) the selected To/From/PayoutCompany or Entity and cancel the selection after a timer
 -- TODO When selecting the payout company clear transfer from/to and vice-versa
@@ -74,6 +74,8 @@ startingTreasuries = {
 -- A table with no saved Bank state (the Workshop save) is not set up yet:
 -- money and log stay empty until someone picks the number of players.
 gameStarted = false
+-- Corporations removed at setup (entity = true): their buttons stay disabled
+removedCompanies = {}
 NOT_STARTED_MESSAGE = 'Select the number of players on the Bank to set up the game'
 
 function isSeat(entity)
@@ -214,7 +216,9 @@ DISABLED_GREY = {150/255, 150/255, 150/255}
 -- The parameters a button is drawn with now
 function shownButton(name)
   local button = buttonParameters[name]
-  if gameStarted or ALWAYS_ON[name] then return button end
+  local entity = tonumber(name:match('^entityButton(%d+)$'))
+  local removed = entity ~= nil and removedCompanies[entity]
+  if (gameStarted or ALWAYS_ON[name]) and not removed then return button end
   local shown = {}
   for key, value in pairs(button) do shown[key] = value end
   shown.width, shown.height, shown.font_color = 0, 0, DISABLED_GREY
@@ -276,6 +280,7 @@ function onSave()
     independents = independentsForSave(),
     phaseIII = phaseIII,
     gameStarted = gameStarted,
+    removedCompanies = removedCompanyList(),
   })
 end
 
@@ -296,6 +301,8 @@ function onLoad(saved_data)
     loadIndependents(loaded_data.independents)
     phaseIII = loaded_data.phaseIII == true
     gameStarted = loaded_data.gameStarted ~= false  -- saves before v0.21 had a game going
+    removedCompanies = {}
+    for _, entity in ipairs(loaded_data.removedCompanies or {}) do removedCompanies[entity] = true end
     broadcastToAll(gameStarted and 'Save game Loaded' or NOT_STARTED_MESSAGE)
   else
     gameStarted = false
@@ -1002,16 +1009,42 @@ function showNewGameConfirmation(show)
     end
   end
   if show then
-    editBankButton('newGameLabel', {label = 'Start a new ' .. pendingPlayerCount .. ' players game? Money and log will be reset'})
+    editBankButton('newGameLabel', {label = 'Start a new ' .. pendingPlayerCount .. ' players game? Money and log reset; the table stays'})
   else
     editBankButton('newGameLabel', {label = gameStarted and 'Start a New Game' or 'Select the number of players to set up the game'})
     pendingPlayerCount = nil
   end
 end
 
--- Resets treasury values and sets up a new game
+-- Removed corporations as a list of entities, for the save
+function removedCompanyList()
+  local list = {}
+  for entity = FIRST_COMPANY, LAST_COMPANY do
+    if removedCompanies[entity] then table.insert(list, entity) end
+  end
+  return list
+end
+
+-- Sets up the table (Global.lua) the first time a game starts on it.
+-- Returns the lines for the log.
+function setupTable(playerCount)
+  local report = Global.call('setupTable', {playerCount})
+  if type(report) ~= 'table' then return {'Table setup failed: set it up by hand'} end
+  for _, name in ipairs(report.removed or {}) do
+    for entity = FIRST_COMPANY, LAST_COMPANY do
+      if gameEntities[entity].name == name then removedCompanies[entity] = true end
+    end
+  end
+  return report.log or {}
+end
+
+-- Resets treasury values and sets up a new game. On a table that is not set
+-- up yet it also removes pieces for the number of players; later new games
+-- only reset the money (reload the save to change the number of players).
 function newGame(playerCount)
   broadcastToAll('Starting new ' .. playerCount .. ' players game')
+  local setupLog = {}
+  if not gameStarted then setupLog = setupTable(playerCount) end
   gameStarted = true
   showGameButtons()
   showNewGameConfirmation(false)
@@ -1025,6 +1058,7 @@ function newGame(playerCount)
   for seat = FIRST_SEAT, playerCount do
     transferFunds(startingTreasuries.players[playerCount], seat, BANK)
   end
+  for _, line in ipairs(setupLog) do insertToLog(line) end
   resetIndependents()
   pushIndependentStatus()
   resetOperations()

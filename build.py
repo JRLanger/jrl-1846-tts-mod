@@ -6,7 +6,7 @@ Usage:
 
 It copies the base save and replaces the Lua script of each object listed in
 SCRIPTS (by GUID) with the file from scripts/. It also names the unnamed game
-pieces (cards, tokens, decks, zones), adds the missing B&O station tokens and\nthe trains of a 5 player game, clears the Bank state so the game starts uninitialized, and lays out the
+pieces (cards, tokens, decks, zones), adds the missing B&O station tokens and\nthe trains of a 5 player game and the Removed at setup bag, clears the Bank state so the game starts uninitialized, and lays out the
 table (layout.py).
 Everything else (positions, assets, saved state) comes from the base save.
 """
@@ -39,11 +39,11 @@ CARD_NAMES = {
     408: 'Ohio & Indiana',
     409: 'Michigan Central',
     410: 'Priority Deal',
-    411: 'Pass 5',
-    412: 'Pass 4',
-    413: 'Pass 3',
-    414: 'Pass 2',
-    415: 'Pass 1',
+    411: 'Player Card 5',
+    412: 'Player Card 4',
+    413: 'Player Card 3',
+    414: 'Player Card 2',
+    415: 'Player Card 1',
     416: 'Tunnel Blasting Company',
     417: 'Mail Contract',
     # Train cards (sheet 3) have a different train on each side: face / back.
@@ -102,6 +102,10 @@ RENAMES = {
     'BO': 'B&O', 'BO Share': 'B&O Share', 'BO President Share': 'B&O President Share',
     'CO': 'C&O', 'CO Share': 'C&O Share', 'CO President Share': 'C&O President Share',
 }
+
+
+# Old names in earlier builds: the player cards were called Pass 1-5.
+RENAMES.update({'Pass %d' % n: 'Player Card %d' % n for n in range(1, 6)})
 
 
 def name_for(obj):
@@ -184,6 +188,39 @@ def add_bo_tokens(save):
     return len(BO_TOKEN_GUIDS)
 
 
+# Bag for the pieces the setup removes (Global.lua puts them here).
+REMOVED_BAG = 'ba9001'
+
+
+def add_removed_bag(save):
+    """Adds the Removed at setup bag. Returns 1 if it added it."""
+    if any(obj.get('GUID') == REMOVED_BAG for obj in save['ObjectStates']):
+        return 0
+    save['ObjectStates'].append({
+        'GUID': REMOVED_BAG, 'Name': 'Bag',
+        'Transform': {'posX': 0.0, 'posY': 1.0, 'posZ': 0.0, 'rotX': 0.0, 'rotY': 180.0, 'rotZ': 0.0,
+                      'scaleX': 1.0, 'scaleY': 1.0, 'scaleZ': 1.0},
+        'Nickname': 'Removed at setup',
+        'Description': 'Pieces removed for the number of players. Not used in this game.',
+        'GMNotes': '', 'ColorDiffuse': {'r': 0.3, 'g': 0.3, 'b': 0.3},
+        'Locked': False, 'Grid': True, 'Snap': True, 'IgnoreFoW': False, 'MeasureMovement': False,
+        'DragSelectable': True, 'Autoraise': True, 'Sticky': True, 'Tooltip': True,
+        'GridProjection': False, 'HideWhenFaceDown': False, 'Hands': False,
+        'MaterialIndex': -1, 'MeshIndex': -1, 'LuaScript': '', 'LuaScriptState': '', 'XmlUI': '',
+        'ContainedObjects': [],
+    })
+    return 1
+
+
+def check_global_guids(save, script):
+    """Every GUID Global.lua names must be in the save (top level)."""
+    import re
+    top = {obj.get('GUID') for obj in save['ObjectStates']}
+    missing = sorted(set(re.findall(r"'([0-9a-f]{6})'", script)) - top)
+    if missing:
+        sys.exit('Global.lua names pieces that are not on the table: ' + ', '.join(missing))
+
+
 def add_five_player_trains(save):
     """Brings the train decks up to the 5 player counts. Returns how many cards it added."""
     import copy
@@ -216,6 +253,7 @@ def main():
 
     tokens = add_bo_tokens(save)
     trains = add_five_player_trains(save)
+    add_removed_bag(save)
     found = set()
     named = 0
 
@@ -240,6 +278,7 @@ def main():
 
     walk(save['ObjectStates'])
     placed = layout.apply(save)
+    check_global_guids(save, save['LuaScript'])
     missing = (set(SCRIPTS) | set(OBJECT_NAMES)) - found
     if missing:
         sys.exit('Objects not found in the base save: ' + ', '.join(sorted(missing)))

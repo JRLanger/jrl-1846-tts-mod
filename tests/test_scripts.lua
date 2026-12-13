@@ -67,6 +67,13 @@ local function newWorld()
   world.broadcastToAll = function(m) table.insert(world.messages, m) end
   world.broadcastToColor = function(m, color) table.insert(world.messages, color .. ': ' .. m) end
   world.JSON = {encode = function(t) return t end, decode = function(t) return t end}
+  -- Global.lua, as the Bank sees it: records the setup calls
+  world.setupCalls = {}
+  world.setupReport = {log = {}, removed = {}}
+  world.Global = {call = function(name, parameters)
+    table.insert(world.setupCalls, {name = name, playerCount = parameters[1]})
+    return world.setupReport
+  end}
   world.Wait = {
     frames = function(fn) fn() end,
     time = function(fn, seconds, repetitions) table.insert(world.timers, fn) end,
@@ -515,6 +522,191 @@ do -- loading a save keeps money and log
   local t2 = setupTable()
   t2.env.onLoad(saved)
   check(treasury(t2, 1) == 500 and #t2.env.gameLog == 5, 'state survives save and load')
+end
+
+do -- the first new game sets up the table through Global; later ones do not
+  local t = setupTable(0)
+  t.world.setupReport = {log = {'Removed C&O (token on Huntington)', 'Removed PR (token on Homewood)'}, removed = {'C&O', 'PR'}}
+  t.env.newGame(3)
+  check(#t.world.setupCalls == 1 and t.world.setupCalls[1].name == 'setupTable' and t.world.setupCalls[1].playerCount == 3, 'setup called once with 3 players')
+  check(t.env.gameLog[1]:find('Removed PR (token on Homewood)', 1, true) ~= nil, 'setup lines are the newest log lines, got ' .. tostring(t.env.gameLog[1]))
+  check(button(t.bank, 'entityButton7').width == 0, 'C&O button disabled after removal')
+  check(button(t.bank, 'entityButton12').width == 0, 'PR button disabled after removal')
+  check(button(t.bank, 'entityButton6').width == 920, 'B&O button works')
+  check(button(t.bank, 'entityButton1').width == 920, 'seat button works')
+  local saved = t.env.onSave()
+  local t2 = setupTable(0)
+  t2.env.onLoad(saved)
+  check(button(t2.bank, 'entityButton7').width == 0, 'removed corporation stays disabled after load')
+  check(button(t2.bank, 'entityButton8').width == 920, 'other corporations enabled after load')
+  t.env.askNewGame(4); t.env.confirmNewGame()
+  check(#t.world.setupCalls == 1, 'a later new game does not set up the table again')
+  check(button(t.bank, 'entityButton7').width == 0, 'removed corporation stays disabled after a later new game')
+  check(treasury(t, 15) == 7500 - 1600, 'later new game still resets the money')
+end
+
+----------------------------------------------------------------------------
+-- Global.lua: table setup
+----------------------------------------------------------------------------
+
+-- A world with every piece Global.lua names, as simple fake objects
+local function setupWorld()
+  local world = newWorld()
+  world.groups = {}
+  local function piece(guid, x, z)
+    local p = {guid = guid, position = vec(x or 0, 1, z or 0), rotation = vec(0, 180, 0), destroyed = false}
+    function p.getPosition() return p.position end
+    function p.setPosition(v) p.position = vec(v[1], v[2], v[3]) end
+    function p.setRotation(v) p.rotation = vec(v[1], v[2], v[3]) end
+    function p.setColorTint(c) p.tint = c end
+    function p.destruct() p.destroyed = true; world.objects[guid] = nil end
+    function p.setName(n) p.name = n end
+    world.objects[guid] = p
+    return p
+  end
+  local g = loadScript('Global.lua', nil, world)
+  local env = g.env
+  local bag = piece(env.REMOVED_BAG)
+  bag.contents = {}
+  function bag.putObject(o)
+    table.insert(bag.contents, o.guid)
+    world.objects[o.guid] = nil
+  end
+  for _, c in pairs(env.CORPORATIONS) do
+    for _, guid in ipairs({c.charter, c.zone, c.shares, c.supply}) do piece(guid) end
+    for _, guid in ipairs(c.tokens) do piece(guid) end
+  end
+  local x = 0
+  for _, name in ipairs(env.GROUP_ROW) do
+    x = x + 1
+    local p = env.PRIVATES[name]
+    piece(p.card, x * 10, -14.68)
+    for _, guid in ipairs(p.tokens or {}) do piece(guid, x * 10, -16.4) end
+  end
+  for _, name in ipairs(env.ALWAYS_IN) do piece(env.PRIVATES[name].card, 0, -11.74) end
+  for _, guid in ipairs(env.PLAYER_CARDS) do piece(guid) end
+  piece(env.PRIORITY_DEAL)
+  for i, guid in ipairs(env.SEAT_BOARDS) do piece(guid, (i - 3) * 21.3, -27.57) end
+  local counts = env.TRAIN_COUNTS[5]
+  for phase, guid in ipairs(env.TRAIN_DECKS) do
+    local d = piece(guid)
+    d.quantity = counts[phase]
+    function d.getQuantity() return d.quantity end
+    function d.takeObject(p)
+      d.quantity = d.quantity - 1
+      local card = piece(guid .. '-' .. d.quantity)
+      p.callback_function(card)
+    end
+  end
+  world.group = function(objects)
+    local deck = {cards = objects, shuffled = false}
+    function deck.setName(n) deck.name = n end
+    function deck.shuffle() deck.shuffled = true end
+    table.insert(world.groups, deck)
+    return {deck}
+  end
+  return world, env, bag
+end
+
+local function bagHas(bag, guid)
+  for _, g in ipairs(bag.contents) do if g == guid then return true end end
+  return false
+end
+
+local function countIn(bag, list)
+  local n = 0
+  for _, guid in ipairs(list) do if bagHas(bag, guid) then n = n + 1 end end
+  return n
+end
+
+for _, playerCount in ipairs({2, 3, 4, 5}) do
+  for seed = 1, 20 do
+    math.randomseed(seed)
+    local world, env, bag = setupWorld()
+    env.os = nil  -- keep the test seed
+    local report = env.setupTable({playerCount})
+    local what = playerCount .. ' players, seed ' .. seed .. ': '
+    check(#report.problems == 0, what .. 'no missing pieces')
+
+    -- privates: from each group remove 2 (3p), 1 (4p and 2p) or none (5p)
+    local perGroup = ({[2] = 1, [3] = 2, [4] = 1, [5] = 0})[playerCount]
+    local function cards(names)
+      local list = {}
+      for _, n in ipairs(names) do table.insert(list, env.PRIVATES[n].card) end
+      return list
+    end
+    check(countIn(bag, cards(env.ORANGE)) == perGroup, what .. 'orange privates removed')
+    check(countIn(bag, cards(env.BLUE)) == perGroup, what .. 'blue privates removed')
+    check(countIn(bag, cards(env.ALWAYS_IN)) == 0, what .. 'always-in privates stay')
+    for _, name in ipairs({'Steamboat Company', 'Meat Packing Company'}) do
+      local p = env.PRIVATES[name]
+      check(countIn(bag, p.tokens) == (bagHas(bag, p.card) and 2 or 0), what .. name .. ' tokens go with the card')
+    end
+
+    -- corporations
+    local removed = {}
+    for _, name in ipairs(report.removed) do removed[name] = true end
+    local expected = ({[2] = 2, [3] = 2, [4] = 1, [5] = 0})[playerCount]
+    check(#report.removed == expected, what .. expected .. ' corporations removed')
+    for name, c in pairs(env.CORPORATIONS) do
+      if removed[name] then
+        if playerCount ~= 2 then
+          check(name == 'C&O' or name == 'ER' or name == 'PR', what .. name .. ' is a green diamond corporation')
+        end
+        check(bagHas(bag, c.charter) and bagHas(bag, c.shares) and bagHas(bag, c.supply), what .. name .. ' charter, shares and supply in the bag')
+        check(world.objects[c.zone] == nil, what .. name .. ' zone removed')
+        local home = world.objects[c.tokens[1]]
+        check(home ~= nil and home.position.x == c.home[1] and home.position.z == c.home[2] and home.tint ~= nil,
+          what .. name .. ' grey token on its home city')
+        local placed = playerCount == 2 and 2 or 1
+        if playerCount == 2 then
+          local block = world.objects[c.tokens[2]]
+          check(block ~= nil and block.position.x == c.blocking[1] and block.position.z == c.blocking[2], what .. name .. ' blocking token')
+        end
+        check(countIn(bag, c.tokens) == #c.tokens - placed, what .. name .. ' other tokens in the bag')
+      else
+        check(not bagHas(bag, c.charter) and world.objects[c.zone] ~= nil, what .. name .. ' stays')
+      end
+    end
+    if playerCount == 2 then
+      local a, b = 0, 0
+      for _, n in ipairs(env.TWO_PLAYER_GROUP_A) do if removed[n] then a = a + 1 end end
+      for _, n in ipairs(env.TWO_PLAYER_GROUP_B) do if removed[n] then b = b + 1 end end
+      check(a == 1 and b == 1, what .. 'one corporation from each two player group')
+    end
+
+    -- trains
+    -- printed on the map (3-5 players) and in the two player variant
+    local rule = ({[2] = {5, 5, 3, 4}, [3] = {5, 4, 3, 6}, [4] = {6, 5, 4, 6}, [5] = {7, 6, 5, 6}})[playerCount]
+    for phase, guid in ipairs(env.TRAIN_DECKS) do
+      local deckObject = world.objects[guid]
+      check(deckObject.quantity == rule[phase], what .. 'phase ' .. phase .. ' trains: ' .. deckObject.quantity)
+    end
+
+    -- priority deal and player cards / draft deck
+    check(report.prioritySeat >= 1 and report.prioritySeat <= playerCount, what .. 'priority deal to a seat in play')
+    local pd = world.objects[env.PRIORITY_DEAL]
+    check(pd.position.x == world.objects[env.SEAT_BOARDS[report.prioritySeat]].position.x, what .. 'priority deal on that seat')
+    if playerCount == 2 then
+      check(countIn(bag, env.PLAYER_CARDS) == 5, what .. 'no player cards with 2 players')
+      check(#world.groups == 0, what .. 'no draft deck with 2 players')
+      local xs = {}
+      for _, name in ipairs(env.GROUP_ROW) do
+        local card = world.objects[env.PRIVATES[name].card]
+        if card ~= nil then table.insert(xs, card.position.x) end
+      end
+      check(#xs == 4 and math.abs(xs[1] + xs[4] - 2 * env.DRAFT_SPOT[1]) < 0.001, what .. 'kept privates centred in their row')
+    else
+      check(countIn(bag, env.PLAYER_CARDS) == 5 - playerCount, what .. 'extra player cards removed')
+      check(#world.groups == 1, what .. 'one draft deck')
+      local deckMade = world.groups[1]
+      check(#deckMade.cards == 4 + 2 * (3 - perGroup) + playerCount, what .. 'draft deck size ' .. #deckMade.cards)
+      check(deckMade.shuffled and deckMade.name == 'Private Draft', what .. 'draft deck shuffled and named')
+      for _, c in ipairs(deckMade.cards) do
+        check(c.rotation.z == 180, what .. 'draft cards face down')
+      end
+    end
+  end
 end
 
 print(string.format('%d passed, %d failed', passed, failures))
