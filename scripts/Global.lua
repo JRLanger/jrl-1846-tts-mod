@@ -19,7 +19,8 @@
 --     the Priority Deal to seat 1 (rule 2.1); without exactly N seated
 --     players it leaves them and gives the Priority Deal to a random seat
 --   * 3-5 players: shuffles the privates in play with one player card per
---     player into a face-down draft deck (rule 2.5)
+--     player into a face-down draft deck (rule 2.5), then runs the draft
+--     (rule 3, see "Private draft" below)
 --   * 2 players: leaves the privates face up, in one row
 -- Removed pieces go into the "Removed at setup" bag, not out of the game.
 
@@ -133,7 +134,19 @@ STAGGER = 0.25       -- between pieces of the same step
 -- Helpers
 ----------------------------------------------------------------------------
 
-function onLoad()
+function onSave()
+  if draft == nil or not draft.active then return '' end
+  return JSON.encode({draft = draft})
+end
+
+function onLoad(savedData)
+  if savedData ~= nil and savedData ~= '' then
+    local saved = JSON.decode(savedData)
+    if saved ~= nil and saved.draft ~= nil and saved.draft.active then
+      draft = saved.draft
+      Wait.time(resumeDraft, 1)
+    end
+  end
 end
 
 -- Picks count items at random from list. Returns picked, kept (both in list order).
@@ -428,6 +441,7 @@ end
 
 function givePriorityDeal(playerCount, firstSeat)
   local seat = firstSeat or math.random(playerCount)
+  prioritySeat = seat
   local card = object(PRIORITY_DEAL)
   local board = object(SEAT_BOARDS[seat])
   if card ~= nil and board ~= nil then
@@ -574,7 +588,11 @@ function setupTable(parameters)
     step(function() return 'Table ready: buy the privates, Priority Deal player first' end)
   else
     step(function() return makeDraftDeck(inPlay, playerCount) end)
-    step(function() return 'Table ready: draft the privates (rule 3.2)' end)
+    step(function()
+      -- The draft deck forms a moment after its last card lands
+      Wait.time(function() startDraft(playerCount) end, 3)
+      return 'Table ready: the private draft starts (rule 3.2)'
+    end)
   end
   runSteps(steps)
 
@@ -582,4 +600,333 @@ function setupTable(parameters)
   for _, name in ipairs(removedBlue) do table.insert(removedPrivates, name) end
   for _, name in ipairs(removedOrange) do table.insert(removedPrivates, name) end
   return {removed = removedCorporations, removedPrivates = removedPrivates}
+end
+
+----------------------------------------------------------------------------
+-- Private draft (rules 3.2 to 3.23), 3-5 players
+--
+-- Turns go in reverse seat order, starting with the seat before the Priority
+-- Deal seat. A turn deals players + 2 cards from the bottom of the draft deck
+-- into the player's hand; a panel only that player sees lists them, and the
+-- card they keep goes face down to their pick spot in front of their seat.
+-- The others go back on top of the deck in random order (dealing from the
+-- bottom and returning to the top is the same as rule 3.2's "shuffle and add
+-- to the bottom"). The draft ends when no private is left, or with the last
+-- private auction (3.22). Then everyone reveals and pays (3.23).
+-- A seat whose color nobody sits in is played by the host.
+----------------------------------------------------------------------------
+
+PRICES = {
+  ['Lake Shore Line'] = 40, ['Michigan Central'] = 40, ['Ohio & Indiana'] = 40,
+  ['Steamboat Company'] = 40, ['Meat Packing Company'] = 60, ['Tunnel Blasting Company'] = 60,
+  ['Chicago and Western Indiana'] = 60, ['Mail Contract'] = 80,
+  ['Big 4'] = 100, ['Michigan Southern'] = 140,   -- list price plus debt, all to the bank
+}
+DEAL_DELAY = 1.5        -- for dealt cards to reach the hand before the panel shows
+PICK_SPACING = 0.7      -- picks fan out in front of the seat
+MAX_PICK_BUTTONS = 7
+
+draft = nil
+
+local function isBlank(name) return name:find('^Player Card') ~= nil end
+
+local function draftStatus(text)
+  UI.setValue('draftStatusText', text)
+end
+
+-- The seat's own color if someone sits there, otherwise the host's
+function colorForSeat(seat)
+  local color = SEAT_COLORS[seat]
+  local seated = getSeatedPlayers and getSeatedPlayers() or {}
+  for _, c in ipairs(seated) do if c == color then return color end end
+  for _, c in ipairs(SEAT_COLORS) do
+    for _, s in ipairs(seated) do if s == c then return c end end
+  end
+  return seated[1] or color
+end
+
+local function seatLabel(seat)
+  local color = colorForSeat(seat)
+  local name = Player[color] and Player[color].steam_name
+  if color ~= SEAT_COLORS[seat] then return 'Seat ' .. seat .. ' (played by ' .. (name or color) .. ')' end
+  return 'Seat ' .. seat .. (name and (' (' .. name .. ')') or '')
+end
+
+-- The draft deck, or its last card, on the draft spot
+function draftPile()
+  for _, found in ipairs(getAllObjects()) do
+    local p = found.getPosition()
+    if (found.type == 'Deck' or found.type == 'Card') and math.abs(p.x - DRAFT_SPOT[1]) < 1 and math.abs(p.z - DRAFT_SPOT[2]) < 1 then
+      return found
+    end
+  end
+  return nil
+end
+
+-- Names of the cards in the pile
+local function pileNames(pile)
+  local names = {}
+  if pile == nil then return names end
+  if pile.type == 'Deck' then
+    for _, c in ipairs(pile.getObjects()) do table.insert(names, c.name) end
+  else
+    table.insert(names, pile.getName())
+  end
+  return names
+end
+
+local function bankCall(name, parameters)
+  local bank = getObjectFromGUID(BANK)
+  if bank ~= nil then return bank.call(name, parameters) end
+end
+
+function currentSeat() return draft.order[draft.turn] end
+
+local function advanceTurn()
+  draft.turn = draft.turn % #draft.order + 1
+end
+
+local function pickSpot(seat, index)
+  return {seatX(seat, draft.playerCount) + 4 + (index - 1) * PICK_SPACING, 1.3, PRIORITY_DEAL_Z}
+end
+
+function startDraft(playerCount)
+  local order = {}
+  local first = ((prioritySeat or 1) - 2) % playerCount + 1   -- the seat to the right of the Priority Deal
+  for i = 0, playerCount - 1 do table.insert(order, (first - 1 - i) % playerCount + 1) end
+  draft = {active = true, playerCount = playerCount, order = order, turn = 1, phase = 'pick', dealt = {}, picks = {},
+           prioritySeat = prioritySeat or 1}
+  for seat = 1, playerCount do draft.picks[seat] = {} end
+  bankCall('setDraftRunning', {true})
+  UI.setAttribute('draftStatus', 'active', 'true')
+  announce('Private draft: ' .. seatLabel(order[1]) .. ' starts, then in reverse seat order')
+  nextDraftTurn()
+end
+
+-- Starts the next turn, or ends the draft (rule 3.21's end conditions)
+function nextDraftTurn()
+  if draft == nil or not draft.active then return end
+  local names = pileNames(draftPile())
+  local privates, blanks = 0, 0
+  for _, name in ipairs(names) do
+    if isBlank(name) then blanks = blanks + 1 else privates = privates + 1 end
+  end
+  if privates == 0 then return revealDraft() end
+  if privates == 1 and blanks == 0 then return startAuction() end
+  local count = math.min(draft.playerCount + 2, #names)
+  dealDraftCards(currentSeat(), count)
+end
+
+-- Deals count cards from the bottom of the pile into the seat player's hand
+function dealDraftCards(seat, count)
+  local color = colorForSeat(seat)
+  local hand = Player[color].getHandTransform()
+  local spot = {hand.position.x, hand.position.y + 1, hand.position.z}
+  local pile = draftPile()
+  draft.phase, draft.dealt = 'pick', {}
+  local total = pile.type == 'Deck' and pile.getQuantity() or 1
+  for i = 1, count do
+    local card
+    if pile.type == 'Card' then
+      card = pile
+      card.setPositionSmooth(spot, false, false)
+    elseif i == total then
+      card = pile.remainder   -- the deck turned into its last card
+      if card ~= nil then card.setPositionSmooth(spot, false, false) end
+    else
+      card = pile.takeObject({top = false, position = spot, smooth = true})
+    end
+    if card ~= nil then table.insert(draft.dealt, {guid = card.getGUID(), name = card.getName()}) end
+  end
+  draftStatus('Private draft: ' .. seatLabel(seat) .. ' is choosing')
+  Wait.time(showPickPanel, DEAL_DELAY)
+end
+
+function showPickPanel()
+  local seat = currentSeat()
+  local color = colorForSeat(seat)
+  UI.setValue('draftTitle', 'Seat ' .. seat .. ': keep one card. The others go back to the deck.')
+  for i = 1, MAX_PICK_BUTTONS do
+    local card = draft.dealt[i]
+    if card ~= nil then
+      local label = card.name
+      if PRICES[card.name] then label = label .. ' ($' .. PRICES[card.name] .. ')' end
+      if isBlank(card.name) then label = label .. ' (buy nothing)' end
+      UI.setAttribute('draftPick' .. i, 'text', label)
+      UI.setAttribute('draftPick' .. i, 'active', 'true')
+    else
+      UI.setAttribute('draftPick' .. i, 'active', 'false')
+    end
+  end
+  UI.setAttribute('draftPanel', 'visibility', color)
+  UI.setAttribute('draftPanel', 'active', 'true')
+end
+
+-- Button in the pick panel
+function draftPick(player, value, id)
+  if draft == nil or draft.phase ~= 'pick' or #draft.dealt == 0 then return end
+  local seat = currentSeat()
+  if player ~= nil and player.color ~= colorForSeat(seat) then return end
+  local index = tonumber(tostring(id):match('(%d+)$'))
+  local chosen = draft.dealt[index]
+  if chosen == nil then return end
+  UI.setAttribute('draftPanel', 'active', 'false')
+
+  -- The kept card, face down, to the seat's pick spot
+  local picks = draft.picks[seat]
+  table.insert(picks, {guid = chosen.guid, name = chosen.name})
+  local card = getObjectFromGUID(chosen.guid)
+  if card ~= nil then
+    card.setRotation({0, 90, 180})
+    card.setPositionSmooth(pickSpot(seat, #picks), false, false)
+  end
+
+  -- The others back on top of the deck, in random order
+  local others = {}
+  for i, c in ipairs(draft.dealt) do if i ~= index then table.insert(others, c.guid) end end
+  draft.dealt = {}
+  returnToPile(shuffled(others))
+
+  announce('Seat ' .. seat .. ' kept a card')
+  advanceTurn()
+  Wait.time(nextDraftTurn, MOVE_TIME + 1)
+end
+
+-- Puts cards face down on top of the draft pile
+function returnToPile(guids)
+  local pile = draftPile()
+  local cards = {}
+  for _, guid in ipairs(guids) do
+    local card = getObjectFromGUID(guid)
+    if card ~= nil then table.insert(cards, card) end
+  end
+  if #cards == 0 then return end
+  if pile ~= nil and pile.type == 'Deck' then
+    for _, card in ipairs(cards) do
+      card.setRotation({0, 90, 180})
+      pile.putObject(card)
+    end
+    return
+  end
+  -- No deck left (none, or a single card): stack them and make a deck
+  local stack = {}
+  if pile ~= nil then table.insert(stack, pile) end
+  for _, card in ipairs(cards) do table.insert(stack, card) end
+  for i, card in ipairs(stack) do
+    card.setRotation({0, 90, 180})
+    card.setPosition({DRAFT_SPOT[1], 1 + 0.05 * i, DRAFT_SPOT[2]})
+  end
+  if #stack > 1 then Wait.frames(function() group(stack) end, 5) end
+end
+
+-- Rule 3.22: the last private, face up, offered in turn at $10 less per pass
+function startAuction()
+  local card = draftPile()
+  draft.phase = 'auction'
+  draft.auction = {guid = card.getGUID(), name = card.getName(), price = PRICES[card.getName()] or 0}
+  card.setRotation({0, 90, 0})
+  announce('Last private: ' .. draft.auction.name .. '. ' .. seatLabel(currentSeat()) .. ' may buy it for $' .. draft.auction.price .. ' or pass')
+  showAuctionPanel()
+end
+
+function showAuctionPanel()
+  local seat = currentSeat()
+  local a = draft.auction
+  draftStatus('Last private: ' .. a.name .. ' for $' .. a.price .. ', offered to ' .. seatLabel(seat))
+  UI.setValue('auctionTitle', 'Seat ' .. seat .. ': buy ' .. a.name .. ' for $' .. a.price .. '?')
+  UI.setAttribute('auctionBuy', 'text', a.price == 0 and 'Take it (free)' or ('Buy for $' .. a.price))
+  UI.setAttribute('auctionPass', 'active', a.price == 0 and 'false' or 'true')
+  UI.setAttribute('auctionPass', 'text', 'Pass ($' .. math.max(a.price - 10, 0) .. ' to the next player)')
+  UI.setAttribute('auctionPanel', 'visibility', colorForSeat(seat))
+  UI.setAttribute('auctionPanel', 'active', 'true')
+end
+
+function auctionBuy(player)
+  if draft == nil or draft.phase ~= 'auction' then return end
+  local seat = currentSeat()
+  if player ~= nil and player.color ~= colorForSeat(seat) then return end
+  UI.setAttribute('auctionPanel', 'active', 'false')
+  local a = draft.auction
+  local picks = draft.picks[seat]
+  table.insert(picks, {guid = a.guid, name = a.name, price = a.price})
+  local card = getObjectFromGUID(a.guid)
+  if card ~= nil then card.setPositionSmooth(pickSpot(seat, #picks), false, false) end
+  announce('Seat ' .. seat .. ' buys ' .. a.name .. ' for $' .. a.price)
+  Wait.time(revealDraft, MOVE_TIME + 1)
+end
+
+function auctionPass(player)
+  if draft == nil or draft.phase ~= 'auction' then return end
+  local seat = currentSeat()
+  if player ~= nil and player.color ~= colorForSeat(seat) then return end
+  if draft.auction.price == 0 then return end   -- at $0 it must be taken
+  draft.auction.price = draft.auction.price - 10
+  announce('Seat ' .. seat .. ' passes: ' .. draft.auction.name .. ' now $' .. draft.auction.price)
+  advanceTurn()
+  showAuctionPanel()
+end
+
+-- Rule 3.23: picks face up onto the seat boards, each seat pays, player cards leave
+function revealDraft()
+  if draft == nil or not draft.active then return end
+  draft.phase = 'reveal'
+  UI.setAttribute('draftPanel', 'active', 'false')
+  UI.setAttribute('auctionPanel', 'active', 'false')
+  announce('Draft over: everyone reveals and pays')
+  local leftovers = {}
+  for _, name in ipairs(pileNames(draftPile())) do table.insert(leftovers, name) end
+  local pile = draftPile()
+  if pile ~= nil then stow(pile.getGUID()) end
+  for seat = 1, draft.playerCount do
+    local board = getObjectFromGUID(SEAT_BOARDS[seat])
+    local bought, slot = {}, 0
+    for _, pick in ipairs(draft.picks[seat]) do
+      local card = getObjectFromGUID(pick.guid)
+      if isBlank(pick.name) then
+        stow(pick.guid)
+      else
+        slot = slot + 1
+        local price = pick.price or PRICES[pick.name] or 0
+        if card ~= nil and board ~= nil then
+          local b = board.getPosition()
+          card.setRotation({0, 90, 0})
+          card.setPositionSmooth({b.x - 3.4 + ((slot - 1) % 3) * 3.4, b.y + 0.5, b.z - 1.2 + math.floor((slot - 1) / 3) * 2.4}, false, false)
+        end
+        if price > 0 then
+          local paid = bankCall('draftPay', {seat, price, pick.name})
+          if paid == false then announce('Seat ' .. seat .. ' cannot pay $' .. price .. ' for ' .. pick.name .. ': settle it by hand') end
+        end
+        table.insert(bought, pick.name .. ' ($' .. price .. ')')
+      end
+    end
+    announce('Seat ' .. seat .. ': ' .. (#bought > 0 and join(bought) or 'no private'))
+  end
+  draft.active, draft.phase = false, 'done'
+  -- Let the cards land on the seats before the Bank funds Big 4 and Michigan Southern
+  Wait.time(function()
+    bankCall('setDraftRunning', {false})
+    UI.setAttribute('draftStatus', 'active', 'false')
+  end, MOVE_TIME + 0.5)
+  announce('First stock round: ' .. seatLabel(draft.prioritySeat) .. ' has the Priority Deal')
+end
+
+-- Button for everyone: stop the automation, players finish by hand
+function stopDraft(player)
+  if draft == nil or not draft.active then return end
+  draft.active = false
+  UI.setAttribute('draftPanel', 'active', 'false')
+  UI.setAttribute('auctionPanel', 'active', 'false')
+  UI.setAttribute('draftStatus', 'active', 'false')
+  bankCall('setDraftRunning', {false})
+  announce('Automatic draft stopped' .. (player and player.steam_name and (' by ' .. player.steam_name) or '') .. ': finish the draft by hand')
+end
+
+-- After loading a save in the middle of a draft
+function resumeDraft()
+  if draft == nil or not draft.active then return end
+  UI.setAttribute('draftStatus', 'active', 'true')
+  bankCall('setDraftRunning', {true})
+  if draft.phase == 'auction' then return showAuctionPanel() end
+  if draft.phase == 'pick' and #draft.dealt > 0 then return showPickPanel() end
+  nextDraftTurn()
 end

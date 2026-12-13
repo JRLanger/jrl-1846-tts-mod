@@ -618,6 +618,8 @@ local function setupWorld()
   end
   local g = loadScript('Global.lua', nil, world)
   local env = g.env
+  -- The draft has its own tests: here only record that it starts
+  env.startDraft = function(playerCount) world.draftStarted = playerCount end
   local bag = piece(env.REMOVED_BAG, -34.75, -16.5)
   bag.contents = {}
   local bank = piece(env.BANK)
@@ -869,6 +871,7 @@ for _, playerCount in ipairs({2, 3, 4, 5}) do
       local deckMade = world.groups[1]
       check(#deckMade.cards == 4 + 2 * (3 - perGroup) + playerCount, what .. 'draft deck size ' .. #deckMade.cards)
       check(deckMade.shuffled and deckMade.name == 'Private Draft', what .. 'draft deck shuffled and named')
+      check(world.draftStarted == playerCount, what .. 'the draft starts after the setup')
       for _, c in ipairs(deckMade.cards) do
         check(c.rotation.z == 180, what .. 'draft cards face down')
       end
@@ -922,6 +925,309 @@ do -- wrong number of seated players: no draw, players stay, random Priority Dea
   local found = false
   for _, l in ipairs(world.bank.lines) do if l:find('No seating draw: 2 of 3 players seated', 1, true) then found = true end end
   check(found, 'log explains why there is no seating draw')
+end
+
+----------------------------------------------------------------------------
+-- Global.lua: private draft
+----------------------------------------------------------------------------
+
+-- A table ready for the draft: a face-down deck of privates and player cards on
+-- the draft spot, seats, hands, a fake UI and a Bank that records payments.
+local function draftWorld(playerCount, privates, seatedColors)
+  local world = newWorld()
+  world.Wait = {frames = function(fn) fn() end, time = function(fn) fn() end}
+  world.loose = {}
+  local g = loadScript('Global.lua', nil, world)
+  local env = g.env
+  env.os = {}
+
+  local nextGuid = 0
+  local function newCard(name)
+    nextGuid = nextGuid + 1
+    local c = {type = 'Card', name = name, guid = 'c' .. nextGuid, position = vec(0, 1, 0), rotation = vec(0, 90, 180)}
+    function c.getGUID() return c.guid end
+    function c.getName() return c.name end
+    function c.getPosition() return c.position end
+    function c.setPosition(v) c.position = vec(v[1], v[2], v[3]) end
+    function c.setPositionSmooth(v) c.position = vec(v[1], v[2], v[3]) end
+    function c.setRotation(v) c.rotation = vec(v[1], v[2], v[3]) end
+    world.objects[c.guid] = c
+    return c
+  end
+
+  -- The deck: cards[1] is the top, cards[#cards] the bottom
+  local function newDeck(cards)
+    local d = {type = 'Deck', guid = 'deck' .. #cards .. nextGuid, cards = cards, position = vec(env.DRAFT_SPOT[1], 1, env.DRAFT_SPOT[2])}
+    function d.getGUID() return d.guid end
+    function d.getPosition() return d.position end
+    function d.getQuantity() return #d.cards end
+    function d.setPositionSmooth(v) d.position = vec(v[1], v[2], v[3]) end
+    function d.getObjects()
+      local list = {}
+      for _, c in ipairs(d.cards) do table.insert(list, {name = c.name, guid = c.guid}) end
+      return list
+    end
+    local function collapse()
+      if #d.cards == 1 then
+        local last = d.cards[1]
+        d.cards, d.remainder = {}, last
+        last.position = vec(env.DRAFT_SPOT[1], 1, env.DRAFT_SPOT[2])
+        world.loose[d], world.loose[last] = nil, true
+      end
+    end
+    function d.takeObject(p)
+      local index = p.top == false and #d.cards or 1
+      local c = table.remove(d.cards, index)
+      c.position = vec(p.position[1], p.position[2], p.position[3])
+      world.loose[c] = true
+      world.taken = (world.taken or 0) + 1
+      collapse()
+      return c
+    end
+    function d.putObject(c)
+      table.insert(d.cards, 1, c)
+      world.loose[c] = nil
+      world.returnedFaceDown = (world.returnedFaceDown ~= false) and c.rotation.z == 180
+    end
+    world.loose[d] = true
+    world.objects[d.guid] = d
+    for _, c in ipairs(cards) do world.loose[c] = nil end
+    return d
+  end
+  world.getAllObjects = function()
+    local list = {}
+    for o in pairs(world.loose) do table.insert(list, o) end
+    return list
+  end
+  world.group = function(objects)
+    local cards = {}
+    for i = #objects, 1, -1 do table.insert(cards, objects[i]) end
+    return {newDeck(cards)}
+  end
+
+  local cards = {}
+  for _, name in ipairs(privates) do table.insert(cards, newCard(name)) end
+  for i = 1, playerCount do table.insert(cards, newCard('Player Card ' .. i)) end
+  world.deck = newDeck(env.shuffled(cards))
+
+  -- seats, bag, bank, players, UI
+  for seat = 1, 5 do
+    local b = {position = vec(env.seatX(seat, playerCount), 1.7, -27.57)}
+    function b.getPosition() return b.position end
+    world.objects[env.SEAT_BOARDS[seat]] = b
+  end
+  local bag = {contents = {}, position = vec(-34.75, 1, -16.5)}
+  function bag.getPosition() return bag.position end
+  function bag.putObject(o) table.insert(bag.contents, o); world.loose[o] = nil end
+  world.objects[env.REMOVED_BAG] = bag
+  world.bag = bag
+  local bank = {paid = {}, running = {}, lines = {}}
+  function bank.call(name, p)
+    if name == 'draftPay' then table.insert(bank.paid, {seat = p[1], price = p[2], name = p[3]}); return true end
+    if name == 'setDraftRunning' then table.insert(bank.running, p[1]) end
+    if name == 'setupLog' then table.insert(bank.lines, p[1]) end
+  end
+  world.objects[env.BANK] = bank
+  world.bank = bank
+  world.seated = {}
+  for _, color in ipairs(seatedColors) do world.seated[color] = color .. ' player' end
+  world.getSeatedPlayers = function()
+    local list = {}
+    for color in pairs(world.seated) do table.insert(list, color) end
+    table.sort(list)
+    return list
+  end
+  world.Player = setmetatable({}, {__index = function(_, color)
+    return {color = color, steam_name = world.seated[color],
+      getHandTransform = function()
+        local i = 0
+        for k, c in ipairs(env.SEAT_COLORS) do if c == color then i = k end end
+        return {position = vec(env.seatX(math.max(i, 1), playerCount), 1, -27.57), rotation = vec(0, 0, 0), scale = vec(1, 1, 1)}
+      end}
+  end})
+  world.ui = {}
+  world.UI = {
+    setAttribute = function(id, key, value) world.ui[id] = world.ui[id] or {}; world.ui[id][key] = value end,
+    setValue = function(id, value) world.ui[id] = world.ui[id] or {}; world.ui[id].value = value end,
+  }
+  return world, env
+end
+
+local function uiActive(world, id) return world.ui[id] ~= nil and world.ui[id].active == 'true' end
+
+local IN_PLAY_3 = {'Big 4', 'Michigan Southern', 'Chicago and Western Indiana', 'Mail Contract', 'Meat Packing Company', 'Michigan Central'}
+
+-- Plays a whole draft: choose(names, seat) returns the index of the card to keep;
+-- auction(seat, price) returns true to buy. Returns the seats in turn order.
+local function playDraft(world, env, choose, auction)
+  local turns = {}
+  for _ = 1, 200 do
+    local d = env.draft
+    if d == nil or not d.active then break end
+    local seat = env.currentSeat()
+    local color = env.colorForSeat(seat)
+    if d.phase == 'pick' then
+      check(uiActive(world, 'draftPanel') and world.ui.draftPanel.visibility == color, 'pick panel shown only to ' .. color)
+      local names = {}
+      for i, c in ipairs(d.dealt) do
+        names[i] = c.name
+        check(world.ui['draftPick' .. i].text:find(c.name, 1, true) == 1, 'button ' .. i .. ' names ' .. c.name)
+      end
+      table.insert(turns, {seat = seat, count = #d.dealt})
+      env.draftPick(world.Player[color], nil, 'draftPick' .. choose(names, seat))
+    elseif d.phase == 'auction' then
+      check(uiActive(world, 'auctionPanel') and world.ui.auctionPanel.visibility == color, 'auction panel shown only to ' .. color)
+      if auction(seat, d.auction.price) or d.auction.price == 0 then
+        env.auctionBuy(world.Player[color])
+      else
+        env.auctionPass(world.Player[color])
+      end
+    else
+      break
+    end
+  end
+  return turns
+end
+
+local draftEndings = {auction = 0, blanks = 0}
+for _, playerCount in ipairs({3, 4, 5}) do
+  for seed = 1, 15 do
+    math.randomseed(seed)
+    local privates = ({[3] = IN_PLAY_3,
+      [4] = {'Big 4', 'Michigan Southern', 'Chicago and Western Indiana', 'Mail Contract', 'Steamboat Company', 'Meat Packing Company', 'Lake Shore Line', 'Michigan Central'},
+      [5] = {'Big 4', 'Michigan Southern', 'Chicago and Western Indiana', 'Mail Contract', 'Steamboat Company', 'Meat Packing Company', 'Tunnel Blasting Company', 'Lake Shore Line', 'Michigan Central', 'Ohio & Indiana'}})[playerCount]
+    local seated = {}
+    for i = 1, playerCount do seated[i] = ({'White', 'Red', 'Green', 'Yellow', 'Blue'})[i] end
+    local world, env = draftWorld(playerCount, privates, seated)
+    env.prioritySeat = seed % playerCount + 1
+    local what = playerCount .. ' players, seed ' .. seed .. ': '
+    env.startDraft(playerCount)
+    check(world.bank.running[1] == true, what .. 'Bank told the draft runs')
+    check(uiActive(world, 'draftStatus'), what .. 'status shown to everyone')
+
+    -- even seeds: players keep a private when they can, a blank once they own 2;
+    -- odd seeds: they take blanks first, so the last private goes to auction
+    local owned = {}
+    local turns = playDraft(world, env, function(names, seat)
+      owned[seat] = owned[seat] or 0
+      if seed % 2 == 1 then
+        for i, n in ipairs(names) do if n:find('^Player Card') then return i end end
+      end
+      for i, n in ipairs(names) do
+        if not n:find('^Player Card') and owned[seat] < 2 then owned[seat] = owned[seat] + 1; return i end
+      end
+      for i, n in ipairs(names) do if n:find('^Player Card') then return i end end
+      owned[seat] = owned[seat] + 1
+      return 1
+    end, function(seat, price) return price <= 20 end)
+
+    -- turn order: the seat before the Priority Deal, then reverse seat order
+    local first = (env.prioritySeat - 2) % playerCount + 1
+    check(turns[1].seat == first, what .. 'first turn is the seat before the Priority Deal, got ' .. turns[1].seat)
+    for i = 2, #turns do
+      check(turns[i].seat == (turns[i - 1].seat - 2) % playerCount + 1, what .. 'turns go in reverse seat order')
+    end
+    check(turns[1].count == playerCount + 2, what .. 'deals players + 2 cards')
+    for _, t in ipairs(turns) do check(t.count <= playerCount + 2 and t.count >= 1, what .. 'deal size ' .. t.count) end
+
+    -- every private ends with exactly one seat, paid once at its price
+    check(env.draft.active == false and env.draft.phase == 'done', what .. 'draft finished')
+    local paid = {}
+    for _, p in ipairs(world.bank.paid) do
+      check(paid[p.name] == nil, what .. p.name .. ' paid once')
+      paid[p.name] = p
+    end
+    for _, name in ipairs(privates) do
+      check(paid[name] ~= nil, what .. name .. ' bought')
+      local auctioned = env.draft.auction ~= nil and env.draft.auction.name == name
+      if paid[name] ~= nil and not auctioned then
+        check(paid[name].price == env.PRICES[name], what .. name .. ' at its price')
+      end
+    end
+    -- privates face up on their owner's seat board, player cards in the bag
+    for seat = 1, playerCount do
+      for _, pick in ipairs(env.draft.picks[seat]) do
+        local c = world.objects[pick.guid]
+        if pick.name:find('^Player Card') then
+          local inBag = false
+          for _, o in ipairs(world.bag.contents) do if o == c then inBag = true end end
+          check(inBag, what .. pick.name .. ' to the bag')
+        else
+          check(c.rotation.z == 0 and math.abs(c.position.x - env.seatX(seat, playerCount)) < 4 and c.position.z < -25, what .. pick.name .. ' face up on seat ' .. seat)
+        end
+      end
+    end
+    check(world.bank.running[#world.bank.running] == false, what .. 'Bank resumes funding the independents')
+    check(not uiActive(world, 'draftPanel') and not uiActive(world, 'auctionPanel') and not uiActive(world, 'draftStatus'), what .. 'panels closed')
+    check(world.returnedFaceDown ~= false, what .. 'returned cards go back face down')
+    if env.draft.auction ~= nil then draftEndings.auction = draftEndings.auction + 1 else draftEndings.blanks = draftEndings.blanks + 1 end
+  end
+end
+check(draftEndings.auction > 0 and draftEndings.blanks > 0, 'simulated drafts end both ways: ' .. draftEndings.auction .. ' auctions, ' .. draftEndings.blanks .. ' without')
+
+do -- the last private: offered in turn, $10 less per pass, free at $0
+  math.randomseed(3)
+  local world, env = draftWorld(3, {'Mail Contract'}, {'White', 'Red', 'Green'})
+  -- leave only the private: the 3 player cards are already kept
+  local d = world.deck
+  for i = #d.cards, 1, -1 do if d.cards[i].name:find('^Player Card') then table.remove(d.cards, i) end end
+  d.cards[1].position = vec(env.DRAFT_SPOT[1], 1, env.DRAFT_SPOT[2])
+  world.loose[d] = nil
+  world.loose[d.cards[1]] = true
+  env.prioritySeat = 1
+  env.startDraft(3)
+  check(env.draft.phase == 'auction' and env.draft.auction.price == 80, 'auction starts at the list price')
+  check(env.currentSeat() == 3, 'offered first to the seat before the Priority Deal')
+  local offered = {}
+  for _ = 1, 8 do
+    table.insert(offered, env.currentSeat() .. '@' .. env.draft.auction.price)
+    env.auctionPass(world.Player[env.colorForSeat(env.currentSeat())])
+  end
+  check(env.draft.auction.price == 0, 'price falls to $0, got ' .. env.draft.auction.price)
+  check(offered[2] == '2@70' and offered[3] == '1@60' and offered[4] == '3@50', 'next player, $10 less each pass: ' .. table.concat(offered, ' '))
+  local seat = env.currentSeat()
+  env.auctionPass(world.Player[env.colorForSeat(seat)])
+  check(env.currentSeat() == seat and env.draft.phase == 'auction', 'cannot pass at $0')
+  check(world.ui.auctionPass.active == 'false', 'no pass button at $0')
+  env.auctionBuy(world.Player['Blue'])
+  check(env.draft.phase == 'auction', 'someone else cannot buy')
+  env.auctionBuy(world.Player[env.colorForSeat(seat)])
+  check(#world.bank.paid == 0, 'free: nothing to pay')
+  check(env.draft.phase == 'done', 'draft ends after the last private')
+end
+
+do -- seats nobody sits in are played by the host; only the current player can pick
+  math.randomseed(5)
+  local world, env = draftWorld(3, IN_PLAY_3, {'White'})
+  env.prioritySeat = 1
+  env.startDraft(3)
+  check(env.currentSeat() == 3 and world.ui.draftPanel.visibility == 'White', 'empty seat 3 is played by the host (White)')
+  check(world.ui.draftStatusText.value:find('played by White player', 1, true) ~= nil, 'status says who plays the seat')
+  local world2, env2 = draftWorld(3, IN_PLAY_3, {'White', 'Red', 'Green'})
+  env2.prioritySeat = 1
+  env2.startDraft(3)
+  local before = #env2.draft.dealt
+  env2.draftPick(world2.Player['White'], nil, 'draftPick1')
+  check(env2.currentSeat() == 3 and #env2.draft.dealt == before, 'a player whose turn it is not cannot pick')
+end
+
+do -- stopping the draft, and saving in the middle of one
+  math.randomseed(9)
+  local world, env = draftWorld(4, IN_PLAY_3, {'White', 'Red', 'Green', 'Yellow'})
+  env.prioritySeat = 2
+  env.startDraft(4)
+  env.draftPick(world.Player[env.colorForSeat(env.currentSeat())], nil, 'draftPick2')
+  local saved = env.onSave()
+  check(saved ~= '' and saved.draft.active and saved.draft.turn == 2, 'a draft in progress is saved')
+  world.ui = {}
+  local g2 = loadScript('Global.lua', nil, world)
+  g2.env.onLoad(saved)
+  check(uiActive(world, 'draftPanel') and world.ui.draftPanel.visibility == g2.env.colorForSeat(g2.env.currentSeat()), 'loading resumes the turn')
+  check(world.bank.running[#world.bank.running] == true, 'loading tells the Bank the draft runs')
+  g2.env.stopDraft(world.Player['Red'])
+  check(g2.env.draft.active == false and not uiActive(world, 'draftPanel') and not uiActive(world, 'draftStatus'), 'stop closes the draft')
+  check(world.bank.running[#world.bank.running] == false, 'stop lets the Bank fund the independents')
+  check(g2.env.onSave() == '', 'nothing to save after stopping')
 end
 
 print(string.format('%d passed, %d failed', passed, failures))

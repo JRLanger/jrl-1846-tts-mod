@@ -79,6 +79,9 @@ removedEntities = {}
 -- Automatic table setup (Global.lua) on the first game. Players who set up
 -- by hand or with house rules switch it off: then only the money is set up.
 autoSetup = true
+-- While the private draft runs (Global.lua) cards sit in hands and face down
+-- in front of the seats: Big 4 and Michigan Southern are not funded until the reveal
+draftRunning = false
 NOT_STARTED_MESSAGE = 'Select the number of players on the Bank to set up the game'
 
 function isSeat(entity)
@@ -286,6 +289,7 @@ function onSave()
     phaseIII = phaseIII,
     gameStarted = gameStarted,
     autoSetup = autoSetup,
+    draftRunning = draftRunning,
     removedEntities = removedEntityList(),
   })
 end
@@ -308,6 +312,7 @@ function onLoad(saved_data)
     phaseIII = loaded_data.phaseIII == true
     gameStarted = loaded_data.gameStarted ~= false  -- saves before v0.21 had a game going
     autoSetup = loaded_data.autoSetup ~= false
+    draftRunning = loaded_data.draftRunning == true
     removedEntities = {}
     for _, entity in ipairs(loaded_data.removedEntities or {}) do removedEntities[entity] = true end
     broadcastToAll(gameStarted and 'Save game Loaded' or NOT_STARTED_MESSAGE)
@@ -330,7 +335,7 @@ end
 function refresh()
   for _, holder in ipairs(shareHolders()) do syncZone(holder) end
   updateShareCounts()
-  if gameStarted then checkIndependents() end
+  if gameStarted and not draftRunning then checkIndependents() end
   payoutTooltipUpdate()
 end
 
@@ -1091,6 +1096,20 @@ end
 -- parameters[1] is the line for the log.
 function setupLog(parameters)
   insertToLog(parameters[1])
+end
+
+-- The draft (Global.lua) pauses the independents' funding. parameters[1]: true or false
+function setDraftRunning(parameters)
+  draftRunning = parameters[1] == true
+end
+
+-- A seat pays for a private won in the draft (rule 3.23).
+-- parameters: seat, price, private name. Returns true if paid.
+function draftPay(parameters)
+  local seat, price, name = parameters[1], parameters[2], parameters[3]
+  local paid = transferFunds(price, BANK, seat)
+  if paid then insertToLog(gameEntities[seat].name .. ' bought ' .. name .. ' for $' .. price) end
+  return paid
 end
 
 -- A seat or corporation put away by the setup. parameters[1] is its name.

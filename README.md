@@ -9,7 +9,7 @@ Os scripts Lua do mod ficam em `scripts/`. Edite estes arquivos, não os saves.
 | `Company.lua` | B&O, C&O, ER, GT, IC, NY, PR |
 | `StockMarket.lua` | Stock Market |
 | `Private.lua` | Big 4 e Michigan Southern (`{{NAME}}` vira o nome no build) |
-| `Global.lua` | Global: arruma a mesa para o número de jogadores (remoções, trens, Priority Deal, baralho do draft das privadas). O The Bank chama na primeira escolha de número de jogadores |
+| `Global.lua` e `Global.xml` | Global: arruma a mesa para o número de jogadores (remoções, trens, Priority Deal, baralho do draft das privadas) e conduz o draft das privadas, com os painéis em `Global.xml`. O The Bank chama na primeira escolha de número de jogadores |
 | `Board.lua`, `BoardCabinet.lua`, `Extend.lua`, `Table.lua` | mesa e tabuleiro (sem mudanças desde a 0.12) |
 
 ## Gerar um save
@@ -42,6 +42,20 @@ O setup anda devagar, um passo a cada 2 segundos: as peças deslizam até o saco
 Quem quiser montar a mesa à mão ou com regras da casa desliga o botão "Auto setup" no The Bank antes de escolher o número de jogadores: aí só o dinheiro é preparado.
 
 Um New Game depois disso só zera o dinheiro e o log. Para mudar o número de jogadores, carregue o save de novo.
+
+## Draft das privadas
+
+Com 3 a 5 jogadores, o draft (regras 3.2 a 3.23) começa sozinho quando o setup termina:
+
+- começa o assento à direita do Priority Deal (o anterior) e segue em ordem inversa dos assentos;
+- na sua vez, o jogador recebe na mão jogadores + 2 cartas do fundo do baralho. Um painel que só ele vê lista as cartas com o preço; ele escolhe uma, que vai virada para baixo para a frente do seu assento. As outras voltam para o topo do baralho em ordem aleatória;
+- quando sobra só uma privada e nenhuma Player Card, ela é oferecida aberta, na ordem: cada passe baixa $10 e, a $0, o jogador da vez fica com ela (regra 3.22);
+- no fim, as privadas viram para cima no assento de cada um, o Bank cobra cada preço (Big 4 $100 e Michigan Southern $140, já com a dívida) e as Player Cards vão para o saco;
+- durante o draft o Bank não dá o dinheiro inicial da Big 4 e da Michigan Southern, para não revelar quem ficou com elas; o dinheiro entra depois da revelação;
+- um assento sem ninguém sentado é jogado pelo host (dá para testar sozinho);
+- o botão "Draft by hand", no topo da tela, desliga o draft automático; o save guarda um draft em andamento.
+
+Com 2 jogadores a compra das privadas continua à mão.
 
 ## Versões
 

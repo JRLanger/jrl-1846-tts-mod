@@ -250,6 +250,8 @@ def main():
 
     with open(os.path.join(SCRIPTS_DIR, 'Global.lua'), encoding='utf-8') as f:
         save['LuaScript'] = f.read()
+    with open(os.path.join(SCRIPTS_DIR, 'Global.xml'), encoding='utf-8') as f:
+        save['XmlUI'] = f.read()
 
     tokens = add_bo_tokens(save)
     trains = add_five_player_trains(save)

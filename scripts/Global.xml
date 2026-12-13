@@ -1,0 +1,33 @@
+<!-- Global UI - JRL 1846 - the private draft (Global.lua shows and fills these panels) -->
+
+<!-- Everyone: whose turn it is, and a way out -->
+<Panel id="draftStatus" active="false" rectAlignment="UpperCenter" offsetXY="0 -80" width="640" height="44" color="#000000CC">
+  <HorizontalLayout padding="12 8 6 6" spacing="10" childForceExpandWidth="false">
+    <Text id="draftStatusText" fontSize="18" color="#FFFFFF" alignment="MiddleLeft" preferredWidth="470">Private draft</Text>
+    <Button id="draftStop" onClick="stopDraft" fontSize="14" preferredWidth="140"
+      tooltip="Stop the automatic draft and finish it by hand">Draft by hand</Button>
+  </HorizontalLayout>
+</Panel>
+
+<!-- Only the player whose turn it is: the cards in their hand, keep one -->
+<Panel id="draftPanel" active="false" visibility="Black" rectAlignment="MiddleRight" offsetXY="-20 40" width="330" height="430" color="#1E1E1EEE">
+  <VerticalLayout padding="12 12 12 12" spacing="6" childForceExpandHeight="false">
+    <Text id="draftTitle" fontSize="17" color="#FFFFFF" preferredHeight="56">Keep one card</Text>
+    <Button id="draftPick1" onClick="draftPick" fontSize="16" preferredHeight="40">-</Button>
+    <Button id="draftPick2" onClick="draftPick" fontSize="16" preferredHeight="40">-</Button>
+    <Button id="draftPick3" onClick="draftPick" fontSize="16" preferredHeight="40">-</Button>
+    <Button id="draftPick4" onClick="draftPick" fontSize="16" preferredHeight="40">-</Button>
+    <Button id="draftPick5" onClick="draftPick" fontSize="16" preferredHeight="40">-</Button>
+    <Button id="draftPick6" onClick="draftPick" fontSize="16" preferredHeight="40">-</Button>
+    <Button id="draftPick7" onClick="draftPick" fontSize="16" preferredHeight="40">-</Button>
+  </VerticalLayout>
+</Panel>
+
+<!-- Only the player offered the last private (rule 3.22) -->
+<Panel id="auctionPanel" active="false" visibility="Black" rectAlignment="MiddleRight" offsetXY="-20 40" width="330" height="170" color="#1E1E1EEE">
+  <VerticalLayout padding="12 12 12 12" spacing="8" childForceExpandHeight="false">
+    <Text id="auctionTitle" fontSize="17" color="#FFFFFF" preferredHeight="60">Last private</Text>
+    <Button id="auctionBuy" onClick="auctionBuy" fontSize="16" preferredHeight="40">Buy</Button>
+    <Button id="auctionPass" onClick="auctionPass" fontSize="16" preferredHeight="40">Pass</Button>
+  </VerticalLayout>
+</Panel>
