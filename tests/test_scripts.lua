@@ -780,6 +780,18 @@ local function countIn(bag, list)
   return n
 end
 
+-- Big 4 and Michigan Southern tokens on their printed homes (rule 3.23)
+local function independentTokensHome(world, env)
+  for _, independent in ipairs(env.INDEPENDENT_BOARDS) do
+    local token = world.objects[independent.token]
+    if token == nil or math.abs(token.position.x - independent.home[1]) > 0.03
+      or math.abs(token.position.z - independent.home[2]) > 0.03 or token.position.y ~= env.MAP_Y then
+      return false
+    end
+  end
+  return true
+end
+
 for _, playerCount in ipairs({2, 3, 4, 5}) do
   for seed = 1, 20 do
     math.randomseed(seed)
@@ -796,6 +808,8 @@ for _, playerCount in ipairs({2, 3, 4, 5}) do
     check(lines[1] == 'Setting up the table for ' .. playerCount .. ' players', what .. 'first line announces the setup')
     check(lines[#lines]:find('Table ready', 1, true) ~= nil, what .. 'last line says the table is ready')
     check(#world.messages == #lines, what .. 'every log line is also shown on screen')
+    -- 2 players have no draft: the tokens go on the map now; else at the reveal
+    check(independentTokensHome(world, env) == (playerCount == 2), what .. 'independent tokens placed only without a draft')
 
     -- unused seats
     for seat = 1, 5 do
@@ -900,7 +914,9 @@ for _, playerCount in ipairs({2, 3, 4, 5}) do
       local x = env.CHARTER_COLUMNS[column]
       check(board.position.x == x and math.abs(board.position.z - independentZ) < 0.001, what .. 'independent ' .. column .. ' under the charters')
       check(math.abs(world.objects[independent.train].position.z - (independentZ - 1.5)) < 0.001, what .. 'independent ' .. column .. ' 2-train moved with it')
-      check(math.abs(world.objects[independent.token].position.x - (x - 4)) < 0.001, what .. 'independent ' .. column .. ' token moved with it')
+      if playerCount > 2 then  -- with 2 players the token is already on the map
+        check(math.abs(world.objects[independent.token].position.x - (x - 4)) < 0.001, what .. 'independent ' .. column .. ' token moved with it')
+      end
       if board.movedAt ~= nil then
         check(board.maxY >= env.CRUISE_Y and not board.movedUnlocked and not board.locked, what .. 'independent ' .. column .. ' crosses above the table, locked')
         for _, guid in ipairs({independent.train, independent.token}) do
@@ -1354,6 +1370,7 @@ do -- setup with the automatic draft off: no draft, the log says how to draft by
   local told = false
   for _, line in ipairs(world.bank.lines) do if line:find('draft the privates by hand', 1, true) and line:find('past the table edge', 1, true) then told = true end end
   check(told, 'the log says where the hands are')
+  check(independentTokensHome(world, env), 'draft by hand: independent tokens on the map')
 end
 
 do -- every private has its card text, price and income
@@ -1383,6 +1400,7 @@ do -- Draft by hand in the middle of a turn: the dealt cards go back on the deck
   env.stopDraft(world.Player['White'])
   check(world.deck.getQuantity() == 9 and #env.draft.dealt == 0, 'stop puts the dealt cards back on the deck, got ' .. world.deck.getQuantity())
   check(world.deck.interactable == true, 'the deck is free to handle')
+  check(independentTokensHome(world, env), 'stopped draft: independent tokens on the map')
 end
 
 do -- the last private: offered in turn, $10 less per pass, free at $0
