@@ -65,8 +65,8 @@ PRIVATE_ROWS = [
     # always in the game
     ['Big 4', 'Michigan Southern', 'Chicago and Western Indiana', 'Mail Contract'],
     # blue square group, then orange circle group (setup removes from these)
-    ['Steamboat Company', 'Meat Packing Company', 'Tunnel Blasting Company',
-     'Lake Shore Line', 'Michigan Central', 'Ohio & Indiana'],
+    ['Boomtown', 'Steamboat Company', 'Meat Packing Company', 'Tunnel Blasting Company',
+     'Lake Shore Line', 'Michigan Central', 'Ohio & Indiana', 'Little Miami'],
     # one player card per player, and the priority deal
     ['Player Card 1', 'Player Card 2', 'Player Card 3', 'Player Card 4', 'Player Card 5', 'Priority Deal'],
 ]
@@ -196,8 +196,6 @@ def apply(save):
 
     # Private companies under the map
     for row_names, z in zip(PRIVATE_ROWS, PRIVATE_ROW_Z):
-        if 'Steamboat Company' in row_names and loose('Boomtown', 'Card'):
-            row_names = ['Boomtown', *row_names, 'Little Miami']
         x0 = MAP_CX - (len(row_names) - 1) * PRIVATE_PITCH_X / 2
         for i, name in enumerate(row_names):
             x = x0 + i * PRIVATE_PITCH_X

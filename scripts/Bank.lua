@@ -79,7 +79,6 @@ removedEntities = {}
 -- Automatic table setup (Global.lua) on the first game. Players who set up
 -- by hand or with house rules switch it off: then only the money is set up.
 autoSetup = true
-secondPrinting = false
 autoDraft = true      -- with the automatic setup, 3-5 players: run the private draft too
 -- While the private draft runs (Global.lua) cards sit in hands and face down
 -- in front of the seats: Big 4 and Michigan Southern are not funded until the reveal
@@ -207,8 +206,6 @@ for playerCount = 2, 5 do
   })
   _G['buttonPressNewGame' .. playerCount] = function() askNewGame(playerCount) end
 end
-addButton('printingButton', {click_function = 'togglePrinting', position = {-0.31, 0.1, 1.88}, font_size = 130,
-  tooltip = 'Choose the printing before setup. 2nd (2021) includes Little Miami and Boomtown in the draw.'})
 addButton('autoSetupButton', {click_function = 'toggleAutoSetup', position = {0.93, 0.1, 1.88}, font_size = 130,
   tooltip = 'Click to switch. ON: the table is set up for the number of players. OFF: only the money; set up the table by hand or with house rules'})
 addButton('autoDraftButton', {click_function = 'toggleAutoDraft', position = {0.31, 0.1, 1.88}, font_size = 130,
@@ -222,7 +219,7 @@ addButton('confirmNewGameNo', {click_function = 'cancelNewGame', position = {0.6
 local ALWAYS_ON = {
   bankLabel = true, bankTreasuryLabel = true, gameLogLabel = true, logPageLabel = true,
   nextLogPageButton = true, prevLogPageButton = true, nextLogPageLabel = true, prevLogPageLabel = true,
-  printingButton = true, newGameLabel = true, confirmNewGameYes = true, confirmNewGameNo = true, autoSetupButton = true, autoDraftButton = true,
+  newGameLabel = true, confirmNewGameYes = true, confirmNewGameNo = true, autoSetupButton = true, autoDraftButton = true,
   buttonPressNewGame2 = true, buttonPressNewGame3 = true, buttonPressNewGame4 = true, buttonPressNewGame5 = true,
 }
 DISABLED_GREY = {150/255, 150/255, 150/255}
@@ -294,7 +291,6 @@ function onSave()
     independents = independentsForSave(),
     phaseIII = phaseIII,
     gameStarted = gameStarted,
-    secondPrinting = secondPrinting,
     autoSetup = autoSetup,
     autoDraft = autoDraft,
     draftRunning = draftRunning,
@@ -319,7 +315,6 @@ function onLoad(saved_data)
     loadIndependents(loaded_data.independents)
     phaseIII = loaded_data.phaseIII == true
     gameStarted = loaded_data.gameStarted ~= false  -- saves before v0.21 had a game going
-    secondPrinting = printingAvailable == true and loaded_data.secondPrinting == true
     autoSetup = loaded_data.autoSetup ~= false
     autoDraft = loaded_data.autoDraft ~= false
     draftRunning = loaded_data.draftRunning == true
@@ -1074,7 +1069,6 @@ end
 -- The automatic setup switch is only there before the game starts; the label
 -- above the player count buttons makes room for it
 function showAutoSetup()
-  editBankButton('printingButton', {width = 0, height = 0, label = ''})
   if gameStarted or pendingPlayerCount ~= nil then
     editBankButton('autoSetupButton', {width = 0, height = 0, label = ''})
     editBankButton('autoDraftButton', {width = 0, height = 0, label = ''})
@@ -1092,16 +1086,6 @@ function showAutoSetup()
     editBankButton('autoDraftButton', {width = 0, height = 0, label = ''})
     editBankButton('newGameLabel', {label = 'Select the number of players', position = {-0.31, 0.1, 1.88}})
   end
-  if printingAvailable then
-    editBankButton('newGameLabel', {label = 'Players', position = {-0.93, 0.1, 1.88}})
-    editBankButton('printingButton', {width = 1000, height = 260, label = secondPrinting and 'Printing: 2nd' or 'Printing: 1st'})
-  end
-end
-
-function togglePrinting()
-  if gameStarted or pendingPlayerCount ~= nil or not printingAvailable then return end
-  secondPrinting = not secondPrinting
-  showAutoSetup()
 end
 
 function toggleAutoDraft()
@@ -1183,13 +1167,9 @@ function newGame(playerCount)
   resetOperations()
   updateTreasuryLabels()
   -- The first game on this table also sets up the pieces (Global.lua)
-  if firstGame and printingAvailable then
-    insertToLog(secondPrinting and 'Second printing (2021)' or 'First printing (2016)')
-  end
   if firstGame and autoSetup then
-    Global.call('setupTable', {playerCount, autoDraft, secondPrinting})
+    Global.call('setupTable', {playerCount, autoDraft})
   elseif firstGame then
-    if printingAvailable and not secondPrinting then Global.call('excludeSecondPrinting', {}) end
     insertToLog('Automatic setup off: set up the table by hand. Hands are past the table edge, behind each seat')
   end
 end

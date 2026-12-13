@@ -123,7 +123,7 @@ and let JR test it live before the next.
 
 Not worth it: route revenue, tile placement checks, forced train purchases.
 
-## Optional: 2nd edition (2021)
+## 2nd edition only (2021)
 
 The rulebook on the table is already the 2nd edition (GMT URL in build.py).
 The rules are the same except:
@@ -132,14 +132,10 @@ The rules are the same except:
   tile lays/upgrades in Cincinnati (H12) and Dayton (G13). Boomtown: blue
   group, $40, income $10, a $20 Pork Production marker for Cincinnati.
 - Removals (2.3), from blue privates / orange privates / green corporations:
-  5 players 1/1/0, 4 players 2/2/1, 3 players 3/3/2. Today the code uses one
-  number for all three groups (`REMOVE_PER_GROUP`); split it.
+  5 players 1/1/0, 4 players 2/2/1, 3 players 3/3/2. With 2 players keep two privates per group.
 - Small rules that matter only once prices are automated: the 100%-held rise
   stops at $550; redeeming at $550 costs $600; in a forced train purchase no
   share may be issued below $20; a corporation at its train limit cannot buy
   an independent; a bankruptcy sells shares without moving the price.
 
-Plan agreed in principle: an "Edition 1st/2nd" switch on the Bank, like Auto
-draft; with the 1st edition the two new privates go to the bag. JR must first
-supply the art (two private cards and the Pork Production token), hosted at
-URLs TTS can load. Do not start this before he has the art.
+The build uses the Steam Cloud URLs in build.py for the deck and Pork Production markers.

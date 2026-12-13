@@ -111,11 +111,12 @@ TRAIN_COUNTS = {
   [5] = {7, 6, 5, 6},
 }
 
--- Groups that lose items with fewer than 5 players (rule 2.3)
-ORANGE = {'Lake Shore Line', 'Michigan Central', 'Ohio & Indiana'}
-BLUE = {'Steamboat Company', 'Meat Packing Company', 'Tunnel Blasting Company'}
+-- Second-edition setup groups (rule 2.3)
+ORANGE = {'Little Miami', 'Lake Shore Line', 'Michigan Central', 'Ohio & Indiana'}
+BLUE = {'Boomtown', 'Steamboat Company', 'Meat Packing Company', 'Tunnel Blasting Company'}
 GREEN = {'C&O', 'ER', 'PR'}
-REMOVE_PER_GROUP = {[3] = 2, [4] = 1, [5] = 0}
+REMOVE_PRIVATES = {[2] = 2, [3] = 3, [4] = 2, [5] = 1}
+REMOVE_CORPORATIONS = {[3] = 2, [4] = 1, [5] = 0}
 -- Two player variant: keep two privates from each group, one corporation from each of these
 TWO_PLAYER_GROUP_A = {'GT', 'NY', 'ER', 'PR'}
 TWO_PLAYER_GROUP_B = {'B&O', 'C&O', 'IC'}
@@ -607,15 +608,6 @@ function runSteps(steps, index)
   Wait.time(function() runSteps(steps, index + 1) end, STEP_DELAY)
 end
 
--- First printing excludes both new privates even with manual setup.
-function excludeSecondPrinting()
-  for _, name in ipairs({'Boomtown', 'Little Miami'}) do
-    if getObjectFromGUID(PRIVATES[name].card) ~= nil then
-      announce(removePrivate(name, 'second printing'))
-    end
-  end
-end
-
 -- parameters[1] is the number of players (2-5). Decides everything at once,
 -- then plays the steps. Returns what it decided: {removed = removed
 -- corporations, removedPrivates = removed privates}.
@@ -625,21 +617,14 @@ function setupTable(parameters)
   if os ~= nil and os.time ~= nil then math.randomseed(os.time()) end
   local twoPlayers = playerCount == 2
 
-  local secondPrinting = parameters[3] == true
-  local perGroup = twoPlayers and 1 or REMOVE_PER_GROUP[playerCount]
-  local orange, blue = ORANGE, BLUE
-  if secondPrinting then
-    orange = {'Little Miami', table.unpack(ORANGE)}
-    blue = {'Boomtown', table.unpack(BLUE)}
-  end
-  local privateRemovals = perGroup + (secondPrinting and 1 or 0)
-  local removedOrange, keptOrange = pickRandom(orange, privateRemovals)
-  local removedBlue, keptBlue = pickRandom(blue, privateRemovals)
+  local privateRemovals = REMOVE_PRIVATES[playerCount]
+  local removedOrange, keptOrange = pickRandom(ORANGE, privateRemovals)
+  local removedBlue, keptBlue = pickRandom(BLUE, privateRemovals)
   local removedCorporations
   if twoPlayers then
     removedCorporations = {pickRandom(TWO_PLAYER_GROUP_A, 1)[1], pickRandom(TWO_PLAYER_GROUP_B, 1)[1]}
   else
-    removedCorporations = pickRandom(GREEN, perGroup)
+    removedCorporations = pickRandom(GREEN, REMOVE_CORPORATIONS[playerCount])
   end
 
   local keptGroup, inPlay = {}, {}
@@ -658,7 +643,6 @@ function setupTable(parameters)
     return line
   end)
   if playerCount < #SEAT_BOARDS then step(function() return removeSeats(playerCount) end) end
-  if not secondPrinting then step(excludeSecondPrinting) end
   for _, name in ipairs(removedBlue) do step(function() return removePrivate(name, 'blue square') end) end
   for _, name in ipairs(removedOrange) do step(function() return removePrivate(name, 'orange circle') end) end
   for _, name in ipairs(removedCorporations) do step(function() return removeCorporation(name, twoPlayers) end) end

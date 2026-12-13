@@ -197,7 +197,7 @@ REMOVED_BAG = 'ba9001'
 DRAFT_CARD_NAMES = {
     'Lake Shore Line', 'Michigan Central', 'Ohio & Indiana', 'Steamboat Company',
     'Meat Packing Company', 'Tunnel Blasting Company', 'Chicago and Western Indiana',
-    'Mail Contract', 'Big 4', 'Michigan Southern',
+    'Mail Contract', 'Big 4', 'Michigan Southern', 'Boomtown', 'Little Miami',
 } | {'Player Card %d' % n for n in range(1, 6)}
 
 
@@ -262,6 +262,8 @@ def add_rulebook(save):
     return 1
 
 
+PRIVATE_DECK_URL = 'https://steamusercontent-a.akamaihd.net/ugc/12888703007669656355/752C3316998A1C7AF744382DEE69D2469B593627/'
+PORK_FRONT_URL = 'https://steamusercontent-a.akamaihd.net/ugc/14114495793896108208/B33E4FC443B229EF342F2CAA728196FE63091291/'
 PRINTING_GUIDS = {'ae0418', 'ae0419', 'ae0420', 'ae0421'}
 
 
@@ -277,7 +279,7 @@ def add_second_printing(save, deck_url, pork_url):
             sheet['FaceURL'] = deck_url
     for guid, card_id, name in [('ae0418', 418, 'Little Miami'), ('ae0419', 419, 'Boomtown')]:
         card = copy.deepcopy(top['e7b9ac'])
-        card.update(GUID=guid, CardID=card_id, Nickname=name, Description='', HideWhenFaceDown=True)
+        card.update(GUID=guid, CardID=card_id, Nickname=name, Description='')
         objects.append(card)
     for guid in ('ae0420', 'ae0421'):
         token = copy.deepcopy(top['0d5d21'])
@@ -285,15 +287,12 @@ def add_second_printing(save, deck_url, pork_url):
                      Description='Boomtown: +$20 in Cincinnati (H12). Remove in phase IV.')
         token['CustomImage']['ImageURL'] = pork_url
         objects.append(token)
-    top[BANK]['LuaScript'] = 'printingAvailable = true\n' + top[BANK]['LuaScript']
 
 
-def check_global_guids(save, script, second_printing):
+def check_global_guids(save, script):
     """Every GUID Global.lua names must be in the save (top level)."""
     import re
     top = {obj.get('GUID') for obj in save['ObjectStates']}
-    if not second_printing:
-        top.update(PRINTING_GUIDS)
     missing = sorted(set(re.findall(r"'([0-9a-f]{6})'", script)) - top)
     if missing:
         sys.exit('Global.lua names pieces that are not on the table: ' + ', '.join(missing))
@@ -323,15 +322,15 @@ def main():
     parser.add_argument('base')
     parser.add_argument('output')
     parser.add_argument('name', nargs='?')
-    parser.add_argument('--deck-url', help='Steam Cloud URL of Deck-Privates-2021.png')
-    parser.add_argument('--pork-url', help='Steam Cloud URL of Pork-Front.png')
+    parser.add_argument('--deck-url', default=PRIVATE_DECK_URL, help='Steam Cloud URL of Deck-Privates-2021.png')
+    parser.add_argument('--pork-url', default=PORK_FRONT_URL, help='Steam Cloud URL of Pork-Front.png')
     args = parser.parse_args()
-    if args.deck_url is not None or args.pork_url is not None:
-        for url in (args.deck_url, args.pork_url):
-            if not url or urlsplit(url).scheme not in ('http', 'https') or not urlsplit(url).hostname:
-                parser.error('Supply both --deck-url and --pork-url as direct HTTP(S) links.')
-        if args.deck_url == args.pork_url:
-            parser.error('The two textures must have different URLs.')
+    for url in (args.deck_url, args.pork_url):
+        parsed = urlsplit(url)
+        if parsed.scheme not in ('http', 'https') or not parsed.hostname:
+            parser.error('Texture URLs must be direct HTTP(S) links.')
+    if args.deck_url == args.pork_url:
+        parser.error('The two textures must have different URLs.')
     base, output = args.base, args.output
     with open(base, encoding='utf-8') as f:
         save = json.load(f)
@@ -370,8 +369,7 @@ def main():
             walk(obj.get('ContainedObjects', []))
 
     walk(save['ObjectStates'])
-    if args.deck_url:
-        add_second_printing(save, args.deck_url, args.pork_url)
+    add_second_printing(save, args.deck_url, args.pork_url)
     placed = layout.apply(save)
     hide_draft_cards_face_down(save)
     # Seat boards are locked: a stray key or click must not delete or drag one
@@ -379,7 +377,7 @@ def main():
     for o in save['ObjectStates']:
         if o['GUID'] in SEATS:
             o['Locked'] = True
-    check_global_guids(save, save['LuaScript'], bool(args.deck_url))
+    check_global_guids(save, save['LuaScript'])
     missing = (set(SCRIPTS) | set(OBJECT_NAMES)) - found
     if missing:
         sys.exit('Objects not found in the base save: ' + ', '.join(sorted(missing)))
