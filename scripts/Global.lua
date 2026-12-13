@@ -394,7 +394,7 @@ function seatingDraw(playerCount)
     if color ~= 'Grey' and color ~= 'Black' then table.insert(seated, color) end
   end
   if #seated ~= playerCount then
-    return false, 'No seating draw: ' .. #seated .. ' players seated for a ' .. playerCount ..
+    return false, 'No seating draw: ' .. #seated .. (#seated == 1 and ' player' or ' players') .. ' seated for a ' .. playerCount ..
       ' player game; play order is the seat order, Priority Deal to a random seat'
   end
   -- A Player object belongs to a color, not to a person: track each person's color

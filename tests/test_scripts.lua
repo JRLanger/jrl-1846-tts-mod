@@ -173,7 +173,7 @@ do -- buttons are created in index order, so editButton hits the right button
   for i, button in ipairs(t.bank.buttons) do
     check(button.index == button.createdAs, 'bank button ' .. tostring(button.label) .. ' created at ' .. button.createdAs .. ' but index ' .. button.index)
   end
-  check(#t.bank.buttons == 50, 'bank has 50 buttons, got ' .. #t.bank.buttons)
+  check(#t.bank.buttons == 51, 'bank has 51 buttons, got ' .. #t.bank.buttons)
 end
 
 do -- a new table (no saved Bank state) waits for the number of players
@@ -547,6 +547,30 @@ do -- the first new game sets up the table through Global; later ones do not
   check(#t.world.setupCalls == 1, 'a later new game does not set up the table again')
   check(button(t.bank, 'entityButton7').width == 0, 'removed corporation stays disabled after a later new game')
   check(treasury(t, 15) == 7500 - 1600, 'later new game still resets the money')
+end
+
+do -- automatic setup can be switched off: then only the money is set up
+  local t = setupTable(0)
+  check(button(t.bank, 'autoSetupButton').label == 'Auto setup: ON' and button(t.bank, 'autoSetupButton').width > 0, 'auto setup switch shown, ON')
+  t.env.toggleAutoSetup()
+  check(button(t.bank, 'autoSetupButton').label == 'Auto setup: OFF', 'switch shows OFF')
+  check(lastMessage(t):find('Automatic setup OFF', 1, true) ~= nil, 'switching is announced')
+  local saved = t.env.onSave()
+  local t2 = setupTable(0)
+  t2.env.onLoad(saved)
+  check(button(t2.bank, 'autoSetupButton').label == 'Auto setup: OFF', 'switch survives save and load')
+  t.env.askNewGame(3)
+  check(#t.world.setupCalls == 0, 'no table setup when switched off')
+  check(treasury(t, 1) == 400 and treasury(t, 15) == 6500 - 1200, 'money still set up')
+  check(t.env.gameLog[1]:find('Automatic setup off', 1, true) ~= nil, 'log says the table is left to the players')
+  check(button(t.bank, 'autoSetupButton').width == 0, 'switch hidden once the game starts')
+  check(label(t.bank, 'newGameLabel') == 'Start a New Game', 'label back to Start a New Game')
+  t.env.toggleAutoSetup()
+  check(t.env.autoSetup == false, 'switch does nothing once the game started')
+  t.env.askNewGame(4)
+  check(button(t.bank, 'autoSetupButton').width == 0, 'switch stays hidden while confirming a new game')
+  t.env.cancelNewGame()
+  check(button(t.bank, 'autoSetupButton').width == 0, 'switch stays hidden after cancelling')
 end
 
 ----------------------------------------------------------------------------

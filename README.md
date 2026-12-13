@@ -33,11 +33,13 @@ Na mesa ainda não iniciada, escolher o número de jogadores no The Bank faz o s
 - guarda os assentos que não serão usados e espalha os outros (e as mãos dos jogadores) por todo o comprimento da mesa;
 - remove privadas e companhias ao acaso por grupo (laranja, azul, verde; com 2 jogadores, uma de {GT, NY, ER, PR} e uma de {B&O, C&O, IC}). A companhia removida deixa uma ficha cinza na cidade de origem e, com 2 jogadores, outra na cidade bloqueada; as cartas de companhia que ficam se juntam na grade, sem buracos;
 - tira os trens a mais (5/6/7, 4/5/6 e 3/4/5 para 3/4/5 jogadores; 5/5/3/4 com 2);
-- dá o Priority Deal a um assento ao acaso;
+- sorteia os lugares (regra 2.1): os jogadores sentados vão para os assentos 1 a N em ordem aleatória, que é a ordem de jogo, e o assento 1 recebe o Priority Deal. Se o número de jogadores sentados não bate, ninguém muda de lugar e o Priority Deal vai para um assento ao acaso;
 - 3 a 5 jogadores: embaralha as privadas em jogo com uma Player Card por jogador num baralho virado para baixo ("Private Draft"); 2 jogadores: deixa as privadas abertas numa fila;
 - tudo o que sai vai para o saco "Removed at setup"; os botões dos assentos e das companhias removidos ficam desligados no The Bank.
 
 O setup anda devagar, um passo a cada 2 segundos: as peças deslizam até o saco ou até o mapa, e cada passo aparece na tela e no log do The Bank.
+
+Quem quiser montar a mesa à mão ou com regras da casa desliga o botão "Auto setup" no The Bank antes de escolher o número de jogadores: aí só o dinheiro é preparado.
 
 Um New Game depois disso só zera o dinheiro e o log. Para mudar o número de jogadores, carregue o save de novo.
 

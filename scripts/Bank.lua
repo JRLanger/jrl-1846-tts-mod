@@ -76,6 +76,9 @@ startingTreasuries = {
 gameStarted = false
 -- Seats and corporations removed at setup (entity = true): their buttons stay disabled
 removedEntities = {}
+-- Automatic table setup (Global.lua) on the first game. Players who set up
+-- by hand or with house rules switch it off: then only the money is set up.
+autoSetup = true
 NOT_STARTED_MESSAGE = 'Select the number of players on the Bank to set up the game'
 
 function isSeat(entity)
@@ -199,6 +202,8 @@ for playerCount = 2, 5 do
   })
   _G['buttonPressNewGame' .. playerCount] = function() askNewGame(playerCount) end
 end
+addButton('autoSetupButton', {click_function = 'toggleAutoSetup', position = {0.93, 0.1, 1.88}, font_size = 130,
+  tooltip = 'Click to switch. ON: the table is set up for the number of players. OFF: only the money; set up the table by hand or with house rules'})
 addButton('confirmNewGameYes', {click_function = 'confirmNewGame', position = {-0.62, 0.1, 2.15}, font_size = 200, color = {170/255, 0, 0}, font_color = WHITE})
 addButton('confirmNewGameNo', {click_function = 'cancelNewGame', position = {0.62, 0.1, 2.15}, font_size = 200})
 
@@ -208,7 +213,7 @@ addButton('confirmNewGameNo', {click_function = 'cancelNewGame', position = {0.6
 local ALWAYS_ON = {
   bankLabel = true, bankTreasuryLabel = true, gameLogLabel = true, logPageLabel = true,
   nextLogPageButton = true, prevLogPageButton = true, nextLogPageLabel = true, prevLogPageLabel = true,
-  newGameLabel = true, confirmNewGameYes = true, confirmNewGameNo = true,
+  newGameLabel = true, confirmNewGameYes = true, confirmNewGameNo = true, autoSetupButton = true,
   buttonPressNewGame2 = true, buttonPressNewGame3 = true, buttonPressNewGame4 = true, buttonPressNewGame5 = true,
 }
 DISABLED_GREY = {150/255, 150/255, 150/255}
@@ -280,6 +285,7 @@ function onSave()
     independents = independentsForSave(),
     phaseIII = phaseIII,
     gameStarted = gameStarted,
+    autoSetup = autoSetup,
     removedEntities = removedEntityList(),
   })
 end
@@ -301,6 +307,7 @@ function onLoad(saved_data)
     loadIndependents(loaded_data.independents)
     phaseIII = loaded_data.phaseIII == true
     gameStarted = loaded_data.gameStarted ~= false  -- saves before v0.21 had a game going
+    autoSetup = loaded_data.autoSetup ~= false
     removedEntities = {}
     for _, entity in ipairs(loaded_data.removedEntities or {}) do removedEntities[entity] = true end
     broadcastToAll(gameStarted and 'Save game Loaded' or NOT_STARTED_MESSAGE)
@@ -1009,11 +1016,33 @@ function showNewGameConfirmation(show)
     end
   end
   if show then
-    editBankButton('newGameLabel', {label = 'Start a new ' .. pendingPlayerCount .. ' players game? Money and log reset; the table stays'})
+    editBankButton('newGameLabel', {label = 'Start a new ' .. pendingPlayerCount .. ' players game? Money and log reset; the table stays', position = {0, 0.1, 1.88}})
   else
-    editBankButton('newGameLabel', {label = gameStarted and 'Start a New Game' or 'Select the number of players to set up the game'})
     pendingPlayerCount = nil
   end
+  showAutoSetup()
+end
+
+-- The automatic setup switch is only there before the game starts; the label
+-- above the player count buttons makes room for it
+function showAutoSetup()
+  if gameStarted or pendingPlayerCount ~= nil then
+    editBankButton('autoSetupButton', {width = 0, height = 0, label = ''})
+    if pendingPlayerCount == nil then
+      editBankButton('newGameLabel', {label = 'Start a New Game', position = {0, 0.1, 1.88}})
+    end
+    return
+  end
+  editBankButton('autoSetupButton', {width = 1000, height = 260, label = 'Auto setup: ' .. (autoSetup and 'ON' or 'OFF')})
+  editBankButton('newGameLabel', {label = 'Select the number of players', position = {-0.31, 0.1, 1.88}})
+end
+
+function toggleAutoSetup()
+  if gameStarted then return end
+  autoSetup = not autoSetup
+  showAutoSetup()
+  broadcastToAll(autoSetup and 'Automatic setup ON: the table will be set up for the number of players'
+    or 'Automatic setup OFF: only the money will be set up', {1, 1, 1})
 end
 
 -- Removed seats and corporations as a list of entities, for the save
@@ -1065,5 +1094,9 @@ function newGame(playerCount)
   resetOperations()
   updateTreasuryLabels()
   -- The first game on this table also sets up the pieces (Global.lua)
-  if firstGame then Global.call('setupTable', {playerCount}) end
+  if firstGame and autoSetup then
+    Global.call('setupTable', {playerCount})
+  elseif firstGame then
+    insertToLog('Automatic setup off: set up the table by hand')
+  end
 end
