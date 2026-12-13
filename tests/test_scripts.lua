@@ -69,10 +69,9 @@ local function newWorld()
   world.JSON = {encode = function(t) return t end, decode = function(t) return t end}
   -- Global.lua, as the Bank sees it: records the setup calls
   world.setupCalls = {}
-  world.setupReport = {log = {}, removed = {}}
   world.Global = {call = function(name, parameters)
     table.insert(world.setupCalls, {name = name, playerCount = parameters[1]})
-    return world.setupReport
+    return nil
   end}
   world.Wait = {
     frames = function(fn) fn() end,
@@ -526,18 +525,23 @@ end
 
 do -- the first new game sets up the table through Global; later ones do not
   local t = setupTable(0)
-  t.world.setupReport = {log = {'Removed C&O (token on Huntington)', 'Removed PR (token on Homewood)'}, removed = {'C&O', 'PR'}}
   t.env.newGame(3)
   check(#t.world.setupCalls == 1 and t.world.setupCalls[1].name == 'setupTable' and t.world.setupCalls[1].playerCount == 3, 'setup called once with 3 players')
-  check(t.env.gameLog[1]:find('Removed PR (token on Homewood)', 1, true) ~= nil, 'setup lines are the newest log lines, got ' .. tostring(t.env.gameLog[1]))
+  check(treasury(t, 1) == 400 and treasury(t, 15) == 6500 - 1200, 'money set before the setup runs')
+  -- Global reports its steps as they happen
+  t.env.setupLog({'Removed C&O: grey token on its home, Huntington'})
+  t.env.setupRemoved({'C&O'})
+  t.env.setupRemoved({'Seat 4'})
+  t.env.setupRemoved({'Seat 5'})
+  check(t.env.gameLog[1]:find('Removed C&O', 1, true) ~= nil, 'setup line is the newest log line, got ' .. tostring(t.env.gameLog[1]))
   check(button(t.bank, 'entityButton7').width == 0, 'C&O button disabled after removal')
-  check(button(t.bank, 'entityButton12').width == 0, 'PR button disabled after removal')
+  check(button(t.bank, 'entityButton4').width == 0 and button(t.bank, 'entityButton5').width == 0, 'unused seat buttons disabled')
   check(button(t.bank, 'entityButton6').width == 920, 'B&O button works')
-  check(button(t.bank, 'entityButton1').width == 920, 'seat button works')
+  check(button(t.bank, 'entityButton3').width == 920, 'seat 3 button works')
   local saved = t.env.onSave()
   local t2 = setupTable(0)
   t2.env.onLoad(saved)
-  check(button(t2.bank, 'entityButton7').width == 0, 'removed corporation stays disabled after load')
+  check(button(t2.bank, 'entityButton7').width == 0 and button(t2.bank, 'entityButton5').width == 0, 'removed seat and corporation stay disabled after load')
   check(button(t2.bank, 'entityButton8').width == 920, 'other corporations enabled after load')
   t.env.askNewGame(4); t.env.confirmNewGame()
   check(#t.world.setupCalls == 1, 'a later new game does not set up the table again')
@@ -559,6 +563,8 @@ local function setupWorld()
     function p.setPosition(v) p.position = vec(v[1], v[2], v[3]) end
     function p.setRotation(v) p.rotation = vec(v[1], v[2], v[3]) end
     function p.setColorTint(c) p.tint = c end
+    function p.setPositionSmooth(v) p.position = vec(v[1], v[2], v[3]) end
+    function p.setRotationSmooth(v) p.rotation = vec(v[1], v[2], v[3]) end
     function p.destruct() p.destroyed = true; world.objects[guid] = nil end
     function p.setName(n) p.name = n end
     world.objects[guid] = p
@@ -566,8 +572,15 @@ local function setupWorld()
   end
   local g = loadScript('Global.lua', nil, world)
   local env = g.env
-  local bag = piece(env.REMOVED_BAG)
+  local bag = piece(env.REMOVED_BAG, -34.75, -16.5)
   bag.contents = {}
+  local bank = piece(env.BANK)
+  bank.lines, bank.removed = {}, {}
+  function bank.call(name, parameters)
+    if name == 'setupLog' then table.insert(bank.lines, parameters[1]) end
+    if name == 'setupRemoved' then table.insert(bank.removed, parameters[1]) end
+  end
+  world.bank = bank
   function bag.putObject(o)
     table.insert(bag.contents, o.guid)
     world.objects[o.guid] = nil
@@ -587,6 +600,7 @@ local function setupWorld()
   for _, guid in ipairs(env.PLAYER_CARDS) do piece(guid) end
   piece(env.PRIORITY_DEAL)
   for i, guid in ipairs(env.SEAT_BOARDS) do piece(guid, (i - 3) * 21.3, -27.57) end
+  for _, guid in ipairs(env.SEAT_ZONES) do piece(guid) end
   local counts = env.TRAIN_COUNTS[5]
   for phase, guid in ipairs(env.TRAIN_DECKS) do
     local d = piece(guid)
@@ -633,7 +647,30 @@ for _, playerCount in ipairs({2, 3, 4, 5}) do
     env.os = nil  -- keep the test seed
     local report = env.setupTable({playerCount})
     local what = playerCount .. ' players, seed ' .. seed .. ': '
-    check(#report.problems == 0, what .. 'no missing pieces')
+    local lines = world.bank.lines
+    local function logged(text)
+      for _, line in ipairs(lines) do if line:find(text, 1, true) then return line end end
+      return nil
+    end
+    check(logged('missing') == nil, what .. 'no missing pieces')
+    check(lines[1] == 'Setting up the table for ' .. playerCount .. ' players', what .. 'first line announces the setup')
+    check(lines[#lines]:find('Table ready', 1, true) ~= nil, what .. 'last line says the table is ready')
+    check(#world.messages == #lines, what .. 'every log line is also shown on screen')
+
+    -- unused seats
+    for seat = 1, 5 do
+      local unused = seat > playerCount
+      check(bagHas(bag, env.SEAT_BOARDS[seat]) == unused, what .. 'seat ' .. seat .. (unused and ' put away' or ' stays'))
+      check((world.objects[env.SEAT_ZONES[seat]] == nil) == unused, what .. 'seat ' .. seat .. ' zone')
+    end
+    check(#world.bank.removed == (5 - playerCount) + #report.removed, what .. 'bank told about every removed seat and corporation')
+    check((logged('Seats not in use') ~= nil) == (playerCount < 5), what .. 'unused seats logged')
+    for _, name in ipairs(report.removedPrivates) do
+      check(logged('Removed ' .. name) ~= nil, what .. name .. ' logged')
+    end
+    for _, name in ipairs(report.removed) do
+      check(logged('Removed ' .. name .. ':') ~= nil, what .. name .. ' logged')
+    end
 
     -- privates: from each group remove 2 (3p), 1 (4p and 2p) or none (5p)
     local perGroup = ({[2] = 1, [3] = 2, [4] = 1, [5] = 0})[playerCount]
@@ -691,9 +728,10 @@ for _, playerCount in ipairs({2, 3, 4, 5}) do
     end
 
     -- priority deal and player cards / draft deck
-    check(report.prioritySeat >= 1 and report.prioritySeat <= playerCount, what .. 'priority deal to a seat in play')
+    local prioritySeat = tonumber((logged('gets the Priority Deal') or ''):match('Seat (%d)'))
+    check(prioritySeat ~= nil and prioritySeat >= 1 and prioritySeat <= playerCount, what .. 'priority deal to a seat in play')
     local pd = world.objects[env.PRIORITY_DEAL]
-    check(pd.position.x == world.objects[env.SEAT_BOARDS[report.prioritySeat]].position.x, what .. 'priority deal on that seat')
+    check(prioritySeat ~= nil and pd.position.x == (prioritySeat - 3) * 21.3, what .. 'priority deal in front of that seat')
     if playerCount == 2 then
       check(countIn(bag, env.PLAYER_CARDS) == 5, what .. 'no player cards with 2 players')
       check(#world.groups == 0, what .. 'no draft deck with 2 players')

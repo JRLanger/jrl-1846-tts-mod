@@ -74,8 +74,8 @@ startingTreasuries = {
 -- A table with no saved Bank state (the Workshop save) is not set up yet:
 -- money and log stay empty until someone picks the number of players.
 gameStarted = false
--- Corporations removed at setup (entity = true): their buttons stay disabled
-removedCompanies = {}
+-- Seats and corporations removed at setup (entity = true): their buttons stay disabled
+removedEntities = {}
 NOT_STARTED_MESSAGE = 'Select the number of players on the Bank to set up the game'
 
 function isSeat(entity)
@@ -217,7 +217,7 @@ DISABLED_GREY = {150/255, 150/255, 150/255}
 function shownButton(name)
   local button = buttonParameters[name]
   local entity = tonumber(name:match('^entityButton(%d+)$'))
-  local removed = entity ~= nil and removedCompanies[entity]
+  local removed = entity ~= nil and removedEntities[entity]
   if (gameStarted or ALWAYS_ON[name]) and not removed then return button end
   local shown = {}
   for key, value in pairs(button) do shown[key] = value end
@@ -280,7 +280,7 @@ function onSave()
     independents = independentsForSave(),
     phaseIII = phaseIII,
     gameStarted = gameStarted,
-    removedCompanies = removedCompanyList(),
+    removedEntities = removedEntityList(),
   })
 end
 
@@ -301,8 +301,8 @@ function onLoad(saved_data)
     loadIndependents(loaded_data.independents)
     phaseIII = loaded_data.phaseIII == true
     gameStarted = loaded_data.gameStarted ~= false  -- saves before v0.21 had a game going
-    removedCompanies = {}
-    for _, entity in ipairs(loaded_data.removedCompanies or {}) do removedCompanies[entity] = true end
+    removedEntities = {}
+    for _, entity in ipairs(loaded_data.removedEntities or {}) do removedEntities[entity] = true end
     broadcastToAll(gameStarted and 'Save game Loaded' or NOT_STARTED_MESSAGE)
   else
     gameStarted = false
@@ -1016,26 +1016,29 @@ function showNewGameConfirmation(show)
   end
 end
 
--- Removed corporations as a list of entities, for the save
-function removedCompanyList()
+-- Removed seats and corporations as a list of entities, for the save
+function removedEntityList()
   local list = {}
-  for entity = FIRST_COMPANY, LAST_COMPANY do
-    if removedCompanies[entity] then table.insert(list, entity) end
+  for entity = FIRST_SEAT, LAST_COMPANY do
+    if removedEntities[entity] then table.insert(list, entity) end
   end
   return list
 end
 
--- Sets up the table (Global.lua) the first time a game starts on it.
--- Returns the lines for the log.
-function setupTable(playerCount)
-  local report = Global.call('setupTable', {playerCount})
-  if type(report) ~= 'table' then return {'Table setup failed: set it up by hand'} end
-  for _, name in ipairs(report.removed or {}) do
-    for entity = FIRST_COMPANY, LAST_COMPANY do
-      if gameEntities[entity].name == name then removedCompanies[entity] = true end
+-- Global.lua sets up the table step by step and reports each step here.
+-- parameters[1] is the line for the log.
+function setupLog(parameters)
+  insertToLog(parameters[1])
+end
+
+-- A seat or corporation put away by the setup. parameters[1] is its name.
+function setupRemoved(parameters)
+  for entity = FIRST_SEAT, LAST_COMPANY do
+    if gameEntities[entity].name == parameters[1] then
+      removedEntities[entity] = true
+      editBankButton('entityButton' .. entity)
     end
   end
-  return report.log or {}
 end
 
 -- Resets treasury values and sets up a new game. On a table that is not set
@@ -1043,8 +1046,7 @@ end
 -- only reset the money (reload the save to change the number of players).
 function newGame(playerCount)
   broadcastToAll('Starting new ' .. playerCount .. ' players game')
-  local setupLog = {}
-  if not gameStarted then setupLog = setupTable(playerCount) end
+  local firstGame = not gameStarted
   gameStarted = true
   showGameButtons()
   showNewGameConfirmation(false)
@@ -1058,9 +1060,10 @@ function newGame(playerCount)
   for seat = FIRST_SEAT, playerCount do
     transferFunds(startingTreasuries.players[playerCount], seat, BANK)
   end
-  for _, line in ipairs(setupLog) do insertToLog(line) end
   resetIndependents()
   pushIndependentStatus()
   resetOperations()
   updateTreasuryLabels()
+  -- The first game on this table also sets up the pieces (Global.lua)
+  if firstGame then Global.call('setupTable', {playerCount}) end
 end

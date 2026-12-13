@@ -4,7 +4,12 @@
 -- players pick the number of players on a table that is not set up yet.
 -- The money and the game log stay in The Bank (Bank.lua).
 --
+-- The setup runs as a slow sequence of steps, so players can follow it: each
+-- step moves its pieces smoothly, then writes a line in the Bank's log and
+-- on screen.
+--
 -- What setupTable does:
+--   * puts the seat boards not in use away
 --   * removes privates and corporations at random, by group (rule 2.3);
 --     a removed corporation leaves a grey token on its home city
 --     (and, with 2 players, a grey blocking token in a second city)
@@ -68,6 +73,8 @@ GROUP_ROW = {'Steamboat Company', 'Meat Packing Company', 'Tunnel Blasting Compa
 PLAYER_CARDS = {'50cd9e', 'd643a3', 'a7faec', '2d90aa', '3a70bf'}   -- Player Card 1-5
 PRIORITY_DEAL = '9dbf1b'
 SEAT_BOARDS = {'dbf0d5', '1bcbb3', '78805b', '3f5103', '28fb48'}
+SEAT_ZONES = {'1bcaf0', '90cb08', '91956e', 'fd9fc1', 'f282f1'}
+BANK = 'b539bd'
 
 -- Train decks (phase I-IV) and the cards each one keeps, by number of players.
 -- The save holds the 5 player game (7, 6, 5, 6). Phase IV is unlimited with
@@ -95,6 +102,11 @@ DRAFT_SPOT = {-2.33, -14.68}   -- centre of the private rows under the map
 PRIORITY_DEAL_Z = -21.8
 MAP_Y = 1.2                    -- drop height for tokens on the map
 INACTIVE_TINT = {0.45, 0.45, 0.45}   -- tokens of removed corporations
+
+-- Pace of the setup, in seconds
+STEP_DELAY = 2.0     -- between steps
+MOVE_TIME = 1.2      -- for a piece to glide to its spot before it goes in the bag
+STAGGER = 0.25       -- between pieces of the same step
 
 ----------------------------------------------------------------------------
 -- Helpers
@@ -127,123 +139,193 @@ local function contains(list, item)
   return false
 end
 
-local problems = {}
+local function join(list)
+  if #list <= 1 then return list[1] or '' end
+  return table.concat(list, ', ', 1, #list - 1) .. ' and ' .. list[#list]
+end
+
+-- Tells the players: a line in the Bank's log and a message on screen
+local function announce(line)
+  broadcastToAll(line, {1, 1, 1})
+  local bank = getObjectFromGUID(BANK)
+  if bank ~= nil then bank.call('setupLog', {line}) end
+end
 
 local function object(guid)
   local found = getObjectFromGUID(guid)
-  if found == nil then table.insert(problems, 'Missing piece ' .. guid) end
+  if found == nil then announce('Setup: piece ' .. guid .. ' is missing, skipped') end
   return found
 end
 
--- Puts one piece in the Removed at setup bag
-local function stow(guid)
+local function bagSpot(height)
+  local bag = getObjectFromGUID(REMOVED_BAG)
+  if bag == nil then return nil end
+  local p = bag.getPosition()
+  return {p.x, p.y + (height or 3), p.z}
+end
+
+-- Glides a piece to the Removed at setup bag, then puts it in.
+-- delay: seconds to wait before it starts moving.
+local function stow(guid, delay)
   local piece = object(guid)
-  local bag = object(REMOVED_BAG)
-  if piece ~= nil and bag ~= nil then bag.putObject(piece) end
+  if piece == nil then return end
+  Wait.time(function()
+    local spot = bagSpot()
+    if spot == nil then return end
+    piece.setPositionSmooth(spot, false, false)
+    Wait.time(function()
+      local bag = getObjectFromGUID(REMOVED_BAG)
+      if bag ~= nil then bag.putObject(piece) end
+    end, MOVE_TIME)
+  end, delay or 0)
+end
+
+local function stowAll(guids)
+  for i, guid in ipairs(guids) do stow(guid, (i - 1) * STAGGER) end
+end
+
+local function glide(piece, x, y, z, rotation)
+  piece.setPositionSmooth({x, y, z}, false, false)
+  if rotation ~= nil then piece.setRotationSmooth(rotation, false, false) end
 end
 
 local function placeToken(guid, spot)
   local token = object(guid)
   if token == nil then return end
-  token.setPosition({spot[1], MAP_Y, spot[2]})
-  token.setRotation({0, 180, 0})
   token.setColorTint(INACTIVE_TINT)
+  glide(token, spot[1], MAP_Y, spot[2], {0, 180, 0})
 end
 
 ----------------------------------------------------------------------------
--- Setup steps
+-- Setup steps. Each returns the line that tells the players what it did.
 ----------------------------------------------------------------------------
 
--- Removes a corporation: one token on its home city (and one on its blocking
--- city with 2 players), everything else into the bag.
-function removeCorporation(name, withBlocking, log)
+function removeSeats(playerCount)
+  local unused = {}
+  for seat = playerCount + 1, #SEAT_BOARDS do
+    table.insert(unused, 'Seat ' .. seat)
+    local zone = getObjectFromGUID(SEAT_ZONES[seat])
+    if zone ~= nil then zone.destruct() end
+    local bank = getObjectFromGUID(BANK)
+    if bank ~= nil then bank.call('setupRemoved', {'Seat ' .. seat}) end
+  end
+  local guids = {}
+  for seat = playerCount + 1, #SEAT_BOARDS do table.insert(guids, SEAT_BOARDS[seat]) end
+  stowAll(guids)
+  return 'Seats not in use put away: ' .. join(unused)
+end
+
+function removePrivate(name, group)
+  local private = PRIVATES[name]
+  local guids = {private.card}
+  for _, token in ipairs(private.tokens or {}) do table.insert(guids, token) end
+  stowAll(guids)
+  return 'Removed ' .. name .. ' (' .. group .. ' group)'
+end
+
+-- Removes a corporation: one grey token on its home city (and one on its
+-- blocking city with 2 players), everything else into the bag.
+function removeCorporation(name, withBlocking)
   local corporation = CORPORATIONS[name]
+  local bank = getObjectFromGUID(BANK)
+  if bank ~= nil then bank.call('setupRemoved', {name}) end
   placeToken(corporation.tokens[1], corporation.home)
   local used = 1
-  local line = 'Removed ' .. name .. ' (token on ' .. corporation.homeCity
+  local line = 'Removed ' .. name .. ': grey token on its home, ' .. corporation.homeCity
   if withBlocking then
     placeToken(corporation.tokens[2], corporation.blocking)
     used = 2
-    line = line .. '; blocks ' .. corporation.blockingCity .. ' once green'
+    line = line .. '; grey token in ' .. corporation.blockingCity .. ' blocks it once the city is green'
   end
-  table.insert(log, line .. ')')
-  for i = used + 1, #corporation.tokens do stow(corporation.tokens[i]) end
-  stow(corporation.supply)
-  stow(corporation.shares)
-  stow(corporation.charter)
+  local guids = {}
+  for i = used + 1, #corporation.tokens do table.insert(guids, corporation.tokens[i]) end
+  table.insert(guids, corporation.supply)
+  table.insert(guids, corporation.shares)
+  table.insert(guids, corporation.charter)
   local zone = getObjectFromGUID(corporation.zone)
   if zone ~= nil then zone.destruct() end
+  Wait.time(function() stowAll(guids) end, MOVE_TIME)
+  return line
 end
 
-function removePrivate(name, log)
-  local private = PRIVATES[name]
-  stow(private.card)
-  for _, token in ipairs(private.tokens or {}) do stow(token) end
-  table.insert(log, 'Removed ' .. name)
-end
-
--- Takes cards off the top of each train deck into the bag
-function removeTrains(playerCount, log)
-  local bag = object(REMOVED_BAG)
-  local removed = {}
+-- Takes the extra cards off the top of each train deck into the bag
+function removeTrains(playerCount)
+  local counts = TRAIN_COUNTS[playerCount]
+  local delay = 0
   for phase, guid in ipairs(TRAIN_DECKS) do
     local deck = object(guid)
     local extra = 0
-    if deck ~= nil then extra = deck.getQuantity() - TRAIN_COUNTS[playerCount][phase] end
+    if deck ~= nil then extra = deck.getQuantity() - counts[phase] end
     for _ = 1, extra do
-      local position = deck.getPosition()
-      deck.takeObject({
-        position = {position.x, position.y + 2, position.z},
-        smooth = false,
-        callback_function = function(card) if bag ~= nil then bag.putObject(card) end end,
-      })
+      Wait.time(function()
+        local spot = bagSpot(3)
+        if spot == nil then return end
+        deck.takeObject({
+          position = spot,
+          smooth = true,
+          callback_function = function(card)
+            Wait.time(function()
+              local bag = getObjectFromGUID(REMOVED_BAG)
+              if bag ~= nil then bag.putObject(card) end
+            end, MOVE_TIME)
+          end,
+        })
+      end, delay)
+      delay = delay + STAGGER
     end
-    removed[phase] = math.max(extra, 0)
   end
-  local counts = TRAIN_COUNTS[playerCount]
-  table.insert(log, 'Trains: ' .. counts[1] .. ' / ' .. counts[2] .. ' / ' .. counts[3] .. ' / ' ..
-    (playerCount == 2 and '4' or 'unlimited (6 cards)'))
-  return removed
+  return 'Trains for ' .. playerCount .. ' players: ' .. counts[1] .. ' / ' .. counts[2] .. ' / ' .. counts[3] ..
+    ' / ' .. (playerCount == 2 and '4' or 'unlimited')
 end
 
-function givePriorityDeal(playerCount, log)
+function removePlayerCards(playerCount)
+  local guids, numbers = {}, {}
+  for i = playerCount + 1, #PLAYER_CARDS do
+    table.insert(guids, PLAYER_CARDS[i])
+    table.insert(numbers, tostring(i))
+  end
+  if playerCount == 2 then
+    guids, numbers = PLAYER_CARDS, {}
+  end
+  stowAll(guids)
+  if playerCount == 2 then return 'Player cards put away: no draft with 2 players' end
+  return 'Player cards in play: 1 to ' .. playerCount .. ' (removed ' .. join(numbers) .. ')'
+end
+
+function givePriorityDeal(playerCount)
   local seat = math.random(playerCount)
   local card = object(PRIORITY_DEAL)
   local board = object(SEAT_BOARDS[seat])
   if card ~= nil and board ~= nil then
-    local position = board.getPosition()
-    card.setPosition({position.x, 1.2, PRIORITY_DEAL_Z})
-    card.setRotation({0, 90, 0})
+    glide(card, board.getPosition().x, 1.2, PRIORITY_DEAL_Z, {0, 90, 0})
   end
-  table.insert(log, 'Seat ' .. seat .. ' has the Priority Deal')
-  return seat
+  return seat, 'Seat ' .. seat .. ' gets the Priority Deal'
 end
 
 -- 3-5 players: privates in play and player cards, face down, in one shuffled deck
-function makeDraftDeck(privatesInPlay, playerCount, log)
+function makeDraftDeck(privatesInPlay, playerCount)
   local cards = {}
   for _, name in ipairs(privatesInPlay) do
     local card = object(PRIVATES[name].card)
     if card ~= nil then table.insert(cards, card) end
   end
-  for i = 1, #PLAYER_CARDS do
-    if i <= playerCount then
-      local card = object(PLAYER_CARDS[i])
-      if card ~= nil then table.insert(cards, card) end
-    else
-      stow(PLAYER_CARDS[i])
-    end
+  for i = 1, playerCount do
+    local card = object(PLAYER_CARDS[i])
+    if card ~= nil then table.insert(cards, card) end
   end
-  -- Stack them in random order, then make the deck once they are in place
+  -- One by one onto a stack in random order, then make the deck once they are in place
   local order = pickRandom(cards, #cards)
   for i, card in ipairs(order) do
-    card.setPosition({DRAFT_SPOT[1], 1 + 0.05 * i, DRAFT_SPOT[2]})
-    card.setRotation({0, 90, 180})
+    Wait.time(function()
+      glide(card, DRAFT_SPOT[1], 1 + 0.05 * i, DRAFT_SPOT[2], {0, 90, 180})
+    end, (i - 1) * STAGGER)
   end
-  Wait.frames(function() group(order) end, 5)
-  -- TTS forms the deck a little later: name and shuffle it once it is there
-  Wait.time(nameDraftDeck, 1)
-  table.insert(log, 'Draft deck: ' .. #privatesInPlay .. ' privates and ' .. playerCount .. ' player cards')
+  Wait.time(function()
+    group(order)
+    -- TTS forms the deck a little later: name and shuffle it once it is there
+    Wait.time(nameDraftDeck, 1)
+  end, (#order - 1) * STAGGER + MOVE_TIME)
+  return 'Draft deck: ' .. #privatesInPlay .. ' privates and ' .. playerCount .. ' player cards, shuffled face down'
 end
 
 function nameDraftDeck()
@@ -255,12 +337,11 @@ function nameDraftDeck()
       return
     end
   end
-  broadcastToAll('Draft deck not formed: stack the privates and player cards by hand')
+  announce('Draft deck not formed: stack the privates and player cards by hand')
 end
 
--- 2 players: no player cards; the kept privates of the group row close ranks
-function layOutTwoPlayerPrivates(keptGroupPrivates, log)
-  for _, guid in ipairs(PLAYER_CARDS) do stow(guid) end
+-- 2 players: the kept privates of the group row close ranks, face up
+function layOutTwoPlayerPrivates(keptGroupPrivates)
   local z, y = nil, nil
   for _, name in ipairs(keptGroupPrivates) do
     local card = getObjectFromGUID(PRIVATES[name].card)
@@ -281,67 +362,82 @@ function layOutTwoPlayerPrivates(keptGroupPrivates, log)
     if card ~= nil and z ~= nil then
       local old = card.getPosition()
       local x = centre + (i - (#kept + 1) / 2) * pitch
-      card.setPosition({x, y, z})
+      glide(card, x, y, z)
       for _, guid in ipairs(PRIVATES[name].tokens or {}) do
         local token = getObjectFromGUID(guid)
         if token ~= nil then
           local p = token.getPosition()
-          token.setPosition({p.x + x - old.x, p.y, p.z})
+          glide(token, p.x + x - old.x, p.y, p.z)
         end
       end
     end
   end
-  table.insert(log, 'Privates face up: buy them in turn (two player variant)')
+  return 'Privates face up: players buy them in turn (two player variant)'
 end
 
 ----------------------------------------------------------------------------
 -- Entry point, called by The Bank
 ----------------------------------------------------------------------------
 
--- parameters[1] is the number of players (2-5). Returns
--- {log = lines for the game log, removed = names of removed corporations,
---  prioritySeat = seat with the Priority Deal, problems = missing pieces}.
+-- Runs the steps one after the other, STEP_DELAY seconds apart
+function runSteps(steps, index)
+  index = index or 1
+  if steps[index] == nil then return end
+  local line = steps[index]()
+  if line ~= nil then announce(line) end
+  Wait.time(function() runSteps(steps, index + 1) end, STEP_DELAY)
+end
+
+-- parameters[1] is the number of players (2-5). Decides everything at once,
+-- then plays the steps. Returns what it decided: {removed = removed
+-- corporations, removedPrivates = removed privates}.
 function setupTable(parameters)
   local playerCount = parameters[1]
-  problems = {}
   if os ~= nil and os.time ~= nil then math.randomseed(os.time()) end
-  local log, removedCorporations = {}, {}
   local twoPlayers = playerCount == 2
 
-  -- Privates: blue square and orange circle groups
   local perGroup = twoPlayers and 1 or REMOVE_PER_GROUP[playerCount]
   local removedOrange, keptOrange = pickRandom(ORANGE, perGroup)
   local removedBlue, keptBlue = pickRandom(BLUE, perGroup)
-  for _, name in ipairs(removedBlue) do removePrivate(name, log) end
-  for _, name in ipairs(removedOrange) do removePrivate(name, log) end
-
-  -- Corporations
+  local removedCorporations
   if twoPlayers then
     removedCorporations = {pickRandom(TWO_PLAYER_GROUP_A, 1)[1], pickRandom(TWO_PLAYER_GROUP_B, 1)[1]}
   else
     removedCorporations = pickRandom(GREEN, perGroup)
   end
-  for _, name in ipairs(removedCorporations) do removeCorporation(name, twoPlayers, log) end
 
-  removeTrains(playerCount, log)
-  local prioritySeat = givePriorityDeal(playerCount, log)
-
-  local inPlay = {}
-  for _, name in ipairs(ALWAYS_IN) do table.insert(inPlay, name) end
-  for _, name in ipairs(keptBlue) do table.insert(inPlay, name) end
-  for _, name in ipairs(keptOrange) do table.insert(inPlay, name) end
-  local keptGroup = {}
+  local keptGroup, inPlay = {}, {}
   for _, name in ipairs(keptBlue) do table.insert(keptGroup, name) end
   for _, name in ipairs(keptOrange) do table.insert(keptGroup, name) end
-  if twoPlayers then
-    layOutTwoPlayerPrivates(keptGroup, log)
-    table.insert(log, '2 players: up to 70% of a corporation')
-    table.insert(log, '2 players: certificate limit 19 (16 after a close)')
-    table.insert(log, '2 players: game ends 2 ORs after the last IV train')
-  else
-    makeDraftDeck(inPlay, playerCount, log)
-  end
-  for _, problem in ipairs(problems) do table.insert(log, problem) end
+  for _, name in ipairs(ALWAYS_IN) do table.insert(inPlay, name) end
+  for _, name in ipairs(keptGroup) do table.insert(inPlay, name) end
 
-  return {log = log, removed = removedCorporations, prioritySeat = prioritySeat, problems = problems}
+  local steps = {}
+  local function step(fn) table.insert(steps, fn) end
+  step(function() return 'Setting up the table for ' .. playerCount .. ' players' end)
+  if playerCount < #SEAT_BOARDS then step(function() return removeSeats(playerCount) end) end
+  for _, name in ipairs(removedBlue) do step(function() return removePrivate(name, 'blue square') end) end
+  for _, name in ipairs(removedOrange) do step(function() return removePrivate(name, 'orange circle') end) end
+  for _, name in ipairs(removedCorporations) do step(function() return removeCorporation(name, twoPlayers) end) end
+  step(function() return removeTrains(playerCount) end)
+  step(function() return removePlayerCards(playerCount) end)
+  step(function()
+    local _, line = givePriorityDeal(playerCount)
+    return line
+  end)
+  if twoPlayers then
+    step(function() return layOutTwoPlayerPrivates(keptGroup) end)
+    step(function() return '2 players: up to 70% of a corporation; certificate limit 19 (16 after a corporation closes)' end)
+    step(function() return '2 players: buying the last phase IV train ends the game after the next 2 ORs' end)
+    step(function() return 'Table ready: buy the privates, Priority Deal player first' end)
+  else
+    step(function() return makeDraftDeck(inPlay, playerCount) end)
+    step(function() return 'Table ready: draft the privates (rule 3.2)' end)
+  end
+  runSteps(steps)
+
+  local removedPrivates = {}
+  for _, name in ipairs(removedBlue) do table.insert(removedPrivates, name) end
+  for _, name in ipairs(removedOrange) do table.insert(removedPrivates, name) end
+  return {removed = removedCorporations, removedPrivates = removedPrivates}
 end
