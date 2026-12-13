@@ -1260,8 +1260,8 @@ do -- setup with the automatic draft off: no draft, the log says how to draft by
   env.setupTable({4, false})
   check(world.draftStarted == nil, 'no automatic draft when it is off')
   local told = false
-  for _, line in ipairs(world.bank.lines) do if line:find('draft the privates by hand', 1, true) and line:find('number key', 1, true) then told = true end end
-  check(told, 'the log says how to draft by hand')
+  for _, line in ipairs(world.bank.lines) do if line:find('draft the privates by hand', 1, true) and line:find('past the table edge', 1, true) then told = true end end
+  check(told, 'the log says where the hands are')
 end
 
 do -- Draft by hand in the middle of a turn: the dealt cards go back on the deck
@@ -1344,8 +1344,8 @@ do -- stopping the draft, and saving in the middle of one
   check(world.bank.running[#world.bank.running] == false, 'stop lets the Bank fund the independents')
   check(g2.env.onSave() == '', 'nothing to save after stopping')
   local told = false
-  for _, line in ipairs(world.bank.lines) do if line:find('press a number key', 1, true) then told = true end end
-  check(told, 'stop tells the players how to draw into their hands')
+  for _, line in ipairs(world.bank.lines) do if line:find('past the table edge', 1, true) then told = true end end
+  check(told, 'stop tells the players where their hands are')
 end
 
 print(string.format('%d passed, %d failed', passed, failures))

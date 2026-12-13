@@ -635,8 +635,8 @@ PICK_ROW_PITCH = 2.3    -- a seat's 4th pick and later go in a second row, towar
 MAX_PICK_BUTTONS = 7
 
 draft = nil
-HAND_DRAW_HELP = 'Hover the Private Draft deck and press a number key to draw that many cards into your hand' ..
-  ' (past the table edge, behind your seat); drag the ones you return back onto the deck'
+-- Players who draft by hand know how; they only need to find their hand
+HAND_DRAW_HELP = 'Your hand is past the table edge, behind your seat'
 
 local function isBlank(name) return name:find('^Player Card') ~= nil end
 
