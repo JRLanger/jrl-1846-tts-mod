@@ -1093,9 +1093,19 @@ local function playDraft(world, env, choose, auction)
         local card = world.objects[c.guid]
         for j = i + 1, #d.dealt do
           local other = world.objects[d.dealt[j].guid]
-          check(math.abs(card.position.x - other.position.x) >= 3.4 or math.abs(card.position.z - other.position.z) >= 2.4, 'dealt cards lie apart')
+          check(math.abs(card.position.x - other.position.x) >= 3.1 or math.abs(card.position.z - other.position.z) >= 2.4, 'dealt cards lie apart')
         end
         check(card.rotation.z == 180, 'dealt cards face down')
+        check(card.interactable == false, 'players cannot touch the dealt cards')
+        check(card.position.z < env.DRAFT_SPOT[2] - 2.2, 'dealt cards lie below the deck')
+      end
+      local sum = 0
+      for _, c in ipairs(d.dealt) do sum = sum + world.objects[c.guid].position.x end
+      check(math.abs(sum / #d.dealt - env.DRAFT_SPOT[1]) < 0.01, 'the row is centred on the deck')
+      local pile = env.draftPile()
+      check(pile == nil or pile.interactable == false, 'players cannot touch the draft deck')
+      for _, picks in pairs(d.picks) do
+        for _, pick in ipairs(picks) do check(world.objects[pick.guid].interactable == false, 'players cannot touch the picks') end
       end
       env.draftPick(world.Player[color], nil, 'draftPick' .. choose(names, seat))
     elseif d.phase == 'auction' then
@@ -1177,6 +1187,7 @@ for _, playerCount in ipairs({3, 4, 5}) do
           check(inBag, what .. pick.name .. ' to the bag')
         else
           check(c.rotation.z == 0 and math.abs(c.position.x - env.seatX(seat, playerCount)) < 4 and c.position.z < -25, what .. pick.name .. ' face up on seat ' .. seat)
+          check(c.interactable == true, what .. pick.name .. ' can be handled after the reveal')
         end
       end
     end
@@ -1211,7 +1222,7 @@ do -- picks stay on the table, towards the middle
     for seat = 1, playerCount do
       for index = 1, 6 do
         local spot = env.pickSpotFor(seat, index)
-        check(math.abs(spot[1]) < 52 and spot[3] < -18, playerCount .. ' players, seat ' .. seat .. ' pick ' .. index .. ' on the table')
+        check(math.abs(spot[1]) < 52 and spot[3] < -19.2, playerCount .. ' players, seat ' .. seat .. ' pick ' .. index .. ' on the table, clear of the dealt row')
       end
     end
   end
@@ -1278,6 +1289,10 @@ do -- stopping the draft, and saving in the middle of one
   check(world.bank.running[#world.bank.running] == true, 'loading tells the Bank the draft runs')
   g2.env.stopDraft(world.Player['Red'])
   check(g2.env.draft.active == false and not uiActive(world, 'draftPanel') and not uiActive(world, 'draftStatus'), 'stop closes the draft')
+  for _, picks in pairs(g2.env.draft.picks) do
+    for _, pick in ipairs(picks) do check(world.objects[pick.guid].interactable == true, 'stop gives the picks back to the players') end
+  end
+  check(world.deck.interactable == true, 'stop gives the deck back to the players')
   check(world.bank.running[#world.bank.running] == false, 'stop lets the Bank fund the independents')
   check(g2.env.onSave() == '', 'nothing to save after stopping')
 end

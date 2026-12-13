@@ -624,8 +624,9 @@ PRICES = {
   ['Big 4'] = 100, ['Michigan Southern'] = 140,   -- list price plus debt, all to the bank
 }
 DEAL_DELAY = 1.5        -- for dealt cards to land before the panel shows
-CARD_PITCH = 3.5        -- dealt cards and picks lie one card width apart, so they never stack into a deck
-DEAL_ROW_Z = -16.5      -- the turn's cards lie face down in a row to the right of the draft deck
+CARD_PITCH = 3.4        -- dealt cards and picks lie one card width apart, so they never stack into a deck
+DEAL_ROW_Z = -17.1      -- the turn's cards lie face down in a row just below the draft deck, centred on it
+PICK_ROW_PITCH = 2.3    -- a seat's 4th pick and later go in a second row, towards the map
 MAX_PICK_BUTTONS = 7
 
 draft = nil
@@ -692,7 +693,29 @@ end
 local function pickSpot(seat, index)
   local x = seatX(seat, draft.playerCount)
   local side = x > 1 and -1 or 1
-  return {x + side * (5 + ((index - 1) % 3) * CARD_PITCH), 1.3, PRIORITY_DEAL_Z + math.floor((index - 1) / 3) * 2.6}
+  return {x + side * (5 + ((index - 1) % 3) * CARD_PITCH), 1.3, PRIORITY_DEAL_Z + math.floor((index - 1) / 3) * PICK_ROW_PITCH}
+end
+
+-- While the draft runs, players cannot pick up, flip or move the draft cards
+local function setTouchable(object, touchable)
+  if object ~= nil then object.interactable = touchable end
+end
+
+-- Every draft card still in play: the pile, the turn's cards and the picks
+local function draftObjects()
+  local list = {}
+  local pile = draftPile()
+  if pile ~= nil then table.insert(list, pile) end
+  for _, c in ipairs(draft.dealt or {}) do table.insert(list, findCard(c.guid)) end
+  for _, picks in pairs(draft.picks or {}) do
+    for _, pick in ipairs(picks) do table.insert(list, findCard(pick.guid)) end
+  end
+  if draft.auction ~= nil then table.insert(list, findCard(draft.auction.guid)) end
+  return list
+end
+
+local function protectDraft(protect)
+  for _, object in ipairs(draftObjects()) do setTouchable(object, not protect) end
 end
 
 function pickSpotFor(seat, index) return pickSpot(seat, index) end
@@ -723,6 +746,7 @@ function startDraft(playerCount)
   for seat = 1, playerCount do draft.picks[seat] = {} end
   bankCall('setDraftRunning', {true})
   UI.setAttribute('draftStatus', 'active', 'true')
+  setTouchable(draftPile(), false)
   announce('Private draft: ' .. seatLabel(order[1]) .. ' starts, then in reverse seat order')
   nextDraftTurn()
 end
@@ -748,7 +772,7 @@ function dealDraftCards(seat, count)
   local total = pile.type == 'Deck' and pile.getQuantity() or 1
   for i = 1, count do
     local card
-    local spot = {DRAFT_SPOT[1] + 4 + (i - 1) * CARD_PITCH, 1.3, DEAL_ROW_Z}
+    local spot = {DRAFT_SPOT[1] + (i - (count + 1) / 2) * CARD_PITCH, 1.3, DEAL_ROW_Z}
     if pile.type == 'Card' then
       card = pile
       card.setPositionSmooth(spot, false, false)
@@ -758,7 +782,10 @@ function dealDraftCards(seat, count)
     else
       card = pile.takeObject({top = false, position = spot, rotation = {0, 90, 180}, smooth = true})
     end
-    if card ~= nil then table.insert(draft.dealt, {guid = card.getGUID(), name = card.getName()}) end
+    if card ~= nil then
+      setTouchable(card, false)
+      table.insert(draft.dealt, {guid = card.getGUID(), name = card.getName()})
+    end
   end
   draftStatus('Private draft: ' .. seatLabel(seat) .. ' is choosing')
   Wait.time(showPickPanel, DEAL_DELAY)
@@ -799,6 +826,7 @@ function draftPick(player, value, id)
   table.insert(picks, {guid = chosen.guid, name = chosen.name})
   local card = findCard(chosen.guid)
   if card ~= nil then
+    setTouchable(card, false)
     card.setRotation({0, 90, 180})
     card.setPositionSmooth(pickSpot(seat, #picks), false, false)
   end
@@ -838,7 +866,12 @@ function returnToPile(guids)
     card.setRotation({0, 90, 180})
     card.setPosition({DRAFT_SPOT[1], 1 + 0.05 * i, DRAFT_SPOT[2]})
   end
-  if #stack > 1 then Wait.frames(function() group(stack) end, 5) end
+  if #stack > 1 then
+    Wait.frames(function()
+      group(stack)
+      Wait.frames(function() setTouchable(draftPile(), false) end, 5)
+    end, 5)
+  end
 end
 
 -- Rule 3.22: the last private, face up, offered in turn at $10 less per pass
@@ -898,12 +931,16 @@ function revealDraft()
   local leftovers = {}
   for _, name in ipairs(pileNames(draftPile())) do table.insert(leftovers, name) end
   local pile = draftPile()
-  if pile ~= nil then stow(pile.getGUID()) end
+  if pile ~= nil then
+    setTouchable(pile, true)
+    stow(pile.getGUID())
+  end
   for seat = 1, draft.playerCount do
     local board = getObjectFromGUID(SEAT_BOARDS[seat])
     local bought, slot = {}, 0
     for _, pick in ipairs(draft.picks[seat]) do
       local card = findCard(pick.guid)
+      setTouchable(card, true)
       if isBlank(pick.name) then
         stow(pick.guid)
       else
@@ -935,6 +972,7 @@ end
 -- Button for everyone: stop the automation, players finish by hand
 function stopDraft(player)
   if draft == nil or not draft.active then return end
+  protectDraft(false)
   draft.active = false
   UI.setAttribute('draftPanel', 'active', 'false')
   UI.setAttribute('auctionPanel', 'active', 'false')
@@ -948,6 +986,7 @@ function resumeDraft()
   if draft == nil or not draft.active then return end
   UI.setAttribute('draftStatus', 'active', 'true')
   bankCall('setDraftRunning', {true})
+  protectDraft(true)
   if draft.phase == 'auction' then return showAuctionPanel() end
   if draft.phase == 'pick' and #draft.dealt > 0 then return showPickPanel() end
   nextDraftTurn()
