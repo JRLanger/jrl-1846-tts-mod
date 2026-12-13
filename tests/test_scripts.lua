@@ -1089,6 +1089,7 @@ local function draftWorld(playerCount, privates, seatedColors)
   world.UI = {
     setAttribute = function(id, key, value) world.ui[id] = world.ui[id] or {}; world.ui[id][key] = value end,
     setValue = function(id, value) world.ui[id] = world.ui[id] or {}; world.ui[id].value = value end,
+    getAttribute = function(id, key) return world.ui[id] and world.ui[id][key] end,
   }
   return world, env
 end
@@ -1264,6 +1265,85 @@ do -- setup with the automatic draft off: no draft, the log says how to draft by
   check(told, 'the log says how to draft by hand')
 end
 
+-- Draft by hand: a player's hand, and the deck as an ordered list of names
+local function handWorld(names, handNames)
+  local world, env = draftWorld(3, {}, {'White'})
+  -- replace the deck with known cards, then deal some into White's hand
+  local d = world.deck
+  d.cards = {}
+  world.hands = {White = {}}
+  local n = 0
+  local function card(name)
+    n = n + 1
+    local c = {type = 'Card', name = name, guid = 'h' .. n, position = vec(0, 1, 0), rotation = vec(0, 0, 0)}
+    function c.getGUID() return c.guid end
+    function c.getName() return c.name end
+    function c.getPosition() return c.position end
+    function c.setPosition(v) c.position = vec(v[1], v[2], v[3]) end
+    function c.setPositionSmooth(v) c.position = vec(v[1], v[2], v[3]) end
+    function c.setRotation(v) c.rotation = vec(v[1], v[2], v[3]) end
+    world.objects[c.guid] = c
+    return c
+  end
+  for _, name in ipairs(names) do table.insert(d.cards, card(name)) end
+  for _, name in ipairs(handNames) do table.insert(world.hands.White, card(name)) end
+  local basePlayer = getmetatable(world.Player).__index
+  world.Player = setmetatable({}, {__index = function(_, color)
+    local p = basePlayer(nil, color)
+    p.getHandObjects = function() return world.hands[color] or {} end
+    return p
+  end})
+  local plainPut = d.putObject
+  function d.putObject(c)
+    for i, h in ipairs(world.hands.White) do if h == c then table.remove(world.hands.White, i) end end
+    plainPut(c)
+  end
+  return world, env
+end
+
+local function deckNames(world)
+  local list = {}
+  for _, c in ipairs(world.deck.cards) do table.insert(list, c.name) end
+  return list
+end
+
+for seed = 1, 20 do -- returned cards go to the bottom, shuffled; the deck's own cards stay on top
+  math.randomseed(seed)
+  local world, env = handWorld({'Big 4', 'Steamboat Company', 'Mail Contract', 'Ohio & Indiana'},
+    {'Player Card 3', 'Player Card 1', 'Chicago and Western Indiana', 'Michigan Southern', 'Some Share'})
+  env.returnToBottom(world.Player['White'])
+  local names = deckNames(world)
+  local what = 'return, seed ' .. seed .. ': '
+  check(#names == 8, what .. '4 cards returned, got ' .. #names .. ' in the deck')
+  local top = {}
+  for i = 1, 4 do top[names[i]] = true end
+  check(top['Big 4'] and top['Steamboat Company'] and top['Mail Contract'] and top['Ohio & Indiana'], what .. 'the deck cards are on top: ' .. table.concat(names, ', '))
+  check(#world.hands.White == 1 and world.hands.White[1].name == 'Some Share', what .. 'only draft cards leave the hand')
+  for i = 5, 8 do check(world.deck.cards[i].rotation.z == 180, what .. 'returned face down') end
+  world.orders = world.orders or {}
+end
+
+do -- the order of the returned cards changes from game to game
+  local seen = {}
+  for seed = 1, 20 do
+    math.randomseed(seed)
+    local world, env = handWorld({'Big 4', 'Mail Contract'}, {'Player Card 1', 'Player Card 2', 'Player Card 3', 'Michigan Southern'})
+    env.returnToBottom(world.Player['White'])
+    local names = deckNames(world)
+    seen[table.concat(names, ',', 3, 6)] = true
+  end
+  local count = 0
+  for _ in pairs(seen) do count = count + 1 end
+  check(count > 5, 'returned cards are shuffled: ' .. count .. ' different orders in 20 games')
+end
+
+do -- nothing to return
+  local world, env = handWorld({'Big 4', 'Mail Contract'}, {'Some Share'})
+  env.returnToBottom(world.Player['White'])
+  check(#deckNames(world) == 2, 'nothing returned from a hand with no draft cards')
+  check(world.messages[#world.messages]:find('No draft cards', 1, true) ~= nil, 'the player is told there is nothing to return')
+end
+
 do -- Draft by hand in the middle of a turn: the dealt cards go back on the deck
   math.randomseed(13)
   local world, env = draftWorld(3, IN_PLAY_3, {'White'})
@@ -1342,7 +1422,12 @@ do -- stopping the draft, and saving in the middle of one
   end
   check(world.deck.interactable == true, 'stop gives the deck back to the players')
   check(world.bank.running[#world.bank.running] == false, 'stop lets the Bank fund the independents')
-  check(g2.env.onSave() == '', 'nothing to save after stopping')
+  local after = g2.env.onSave()
+  check(after ~= '' and after.manualDraft == true and not after.draft.active, 'after stopping only the manual draft bar is saved')
+  check(uiActive(world, 'manualDraft'), 'stop shows the manual draft bar')
+  world.ui = {}
+  loadScript('Global.lua', nil, world).env.onLoad(after)
+  check(uiActive(world, 'manualDraft') and not uiActive(world, 'draftPanel'), 'loading shows the manual draft bar again, no automatic turn')
   local told = false
   for _, line in ipairs(world.bank.lines) do if line:find('press a number key', 1, true) then told = true end end
   check(told, 'stop tells the players how to draw into their hands')
