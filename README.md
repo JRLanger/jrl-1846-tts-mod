@@ -58,6 +58,8 @@ Com 3 a 5 jogadores, o draft (regras 3.2 a 3.23) começa sozinho quando o setup 
 
 Com 2 jogadores a compra das privadas continua à mão.
 
+As mãos dos jogadores ficam logo depois da beira da mesa, atrás do tabuleiro de cada assento, embaixo do nome do jogador. Em 2018 elas eram zonas minúsculas escondidas, e nenhuma carta entrava numa mão. No draft à mão, o jogador da vez passa o mouse no baralho "Private Draft" e aperta o número de cartas a tirar: elas vão direto para a mão dele.
+
 ## Versões
 
 A versão muda só quando um lote vai para o Workshop. Entre uploads, os builds usam a próxima versão e sobrescrevem a pasta `Save Games/<versão> - Em desenvolvimento`.

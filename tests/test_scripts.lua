@@ -1295,6 +1295,9 @@ do -- stopping the draft, and saving in the middle of one
   check(world.deck.interactable == true, 'stop gives the deck back to the players')
   check(world.bank.running[#world.bank.running] == false, 'stop lets the Bank fund the independents')
   check(g2.env.onSave() == '', 'nothing to save after stopping')
+  local told = false
+  for _, line in ipairs(world.bank.lines) do if line:find('press a number key', 1, true) then told = true end end
+  check(told, 'stop tells the players how to draw into their hands')
 end
 
 print(string.format('%d passed, %d failed', passed, failures))

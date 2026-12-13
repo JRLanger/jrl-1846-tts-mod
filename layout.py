@@ -127,6 +127,9 @@ SEATS = [('dbf0d5', '1bcaf0', 'White'), ('1bcbb3', '90cb08', 'Red'), ('78805b', 
 
 
 # Bag for the pieces the setup removes: left of the private rows
+HAND_Y = 2.5
+HAND_Z = -34.5             # the table ends at z -32; the seat boards reach -30.7
+HAND_SCALE = (9.5, 5.0, 4.0)
 REMOVED_BAG = ('ba9001', -34.75, -16.5)
 
 
@@ -234,13 +237,16 @@ def apply(save):
     if guid in by_guid:
         put(guid, x, z, 180.0)
 
-    # Seats, their zones and the player hands
+    # Seats, their zones and the player hands. A hand is a full-size zone just
+    # past the table edge behind its seat board (the 2018 hands were tiny and
+    # hidden, so no card could go into a hand): the draft by hand needs one.
     hands = {h['Color']: h for h in save['Hands']['HandTransforms']}
     for i, (seat, zone, color) in enumerate(SEATS):
         x = (i - 2) * SEAT_PITCH
         put(seat, x, SEAT_Z, 180.0)
         put(zone, x, SEAT_Z, flat=False)
-        hands[color]['Transform']['posX'] = x
-        hands[color]['Transform']['posZ'] = SEAT_Z
+        hand = hands[color]['Transform']
+        hand.update({'posX': x, 'posY': HAND_Y, 'posZ': HAND_Z})
+        hand.update({'scaleX': HAND_SCALE[0], 'scaleY': HAND_SCALE[1], 'scaleZ': HAND_SCALE[2]})
 
     return len(placed)

@@ -984,6 +984,8 @@ function stopDraft(player)
   UI.setAttribute('draftStatus', 'active', 'false')
   bankCall('setDraftRunning', {false})
   announce('Automatic draft stopped' .. (player and player.steam_name and (' by ' .. player.steam_name) or '') .. ': finish the draft by hand')
+  announce('Draft by hand: hover the Private Draft deck and press a number key to draw that many cards into your hand' ..
+    ' (past the table edge, behind your seat); drag the ones you return back onto the deck')
 end
 
 -- After loading a save in the middle of a draft

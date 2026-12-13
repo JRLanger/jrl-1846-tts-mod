@@ -1149,6 +1149,6 @@ function newGame(playerCount)
   if firstGame and autoSetup then
     Global.call('setupTable', {playerCount})
   elseif firstGame then
-    insertToLog('Automatic setup off: set up the table by hand')
+    insertToLog('Automatic setup off: set up the table by hand. Hands are past the table edge, behind each seat: hover a deck and press a number key to draw that many cards into your hand')
   end
 end
