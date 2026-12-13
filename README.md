@@ -30,7 +30,7 @@ Para jogar, gere o `.json` direto na pasta de saves do TTS. No Mac ela é `~/Lib
 
 Na mesa ainda não iniciada, escolher o número de jogadores no The Bank faz o setup das regras (seções 2 e 3 do livro de regras da GMT, 2016) e, com 2 jogadores, da variante de Tom Lehmann:
 
-- guarda os assentos que não serão usados;
+- guarda os assentos que não serão usados e espalha os outros (e as mãos dos jogadores) por todo o comprimento da mesa;
 - remove privadas e companhias ao acaso por grupo (laranja, azul, verde; com 2 jogadores, uma de {GT, NY, ER, PR} e uma de {B&O, C&O, IC}). A companhia removida deixa uma ficha cinza na cidade de origem e, com 2 jogadores, outra na cidade bloqueada;
 - tira os trens a mais (5/6/7, 4/5/6 e 3/4/5 para 3/4/5 jogadores; 5/5/3/4 com 2);
 - dá o Priority Deal a um assento ao acaso;

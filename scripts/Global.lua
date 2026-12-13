@@ -9,7 +9,7 @@
 -- on screen.
 --
 -- What setupTable does:
---   * puts the seat boards not in use away
+--   * puts the seat boards not in use away and spreads the others along the table
 --   * removes privates and corporations at random, by group (rule 2.3);
 --     a removed corporation leaves a grey token on its home city
 --     (and, with 2 players, a grey blocking token in a second city)
@@ -74,6 +74,9 @@ PLAYER_CARDS = {'50cd9e', 'd643a3', 'a7faec', '2d90aa', '3a70bf'}   -- Player Ca
 PRIORITY_DEAL = '9dbf1b'
 SEAT_BOARDS = {'dbf0d5', '1bcbb3', '78805b', '3f5103', '28fb48'}
 SEAT_ZONES = {'1bcaf0', '90cb08', '91956e', 'fd9fc1', 'f282f1'}
+SEAT_COLORS = {'White', 'Red', 'Green', 'Yellow', 'Blue'}   -- player hand of each seat
+-- The 5 seats fill the table edge at 21.3 apart; fewer seats share the same length
+TABLE_LENGTH = 5 * 21.3
 BANK = 'b539bd'
 
 -- Train decks (phase I-IV) and the cards each one keeps, by number of players.
@@ -196,6 +199,12 @@ local function placeToken(guid, spot)
   glide(token, spot[1], MAP_Y, spot[2], {0, 180, 0})
 end
 
+-- x of a seat when playerCount seats share the table edge evenly
+function seatX(seat, playerCount)
+  local pitch = TABLE_LENGTH / playerCount
+  return (seat - (playerCount + 1) / 2) * pitch
+end
+
 ----------------------------------------------------------------------------
 -- Setup steps. Each returns the line that tells the players what it did.
 ----------------------------------------------------------------------------
@@ -212,7 +221,24 @@ function removeSeats(playerCount)
   local guids = {}
   for seat = playerCount + 1, #SEAT_BOARDS do table.insert(guids, SEAT_BOARDS[seat]) end
   stowAll(guids)
-  return 'Seats not in use put away: ' .. join(unused)
+  -- The seats in play, and their players' hands, spread along the table edge
+  for seat = 1, playerCount do
+    local x = seatX(seat, playerCount)
+    local board = object(SEAT_BOARDS[seat])
+    if board ~= nil then
+      local p = board.getPosition()
+      Wait.time(function() glide(board, x, p.y, p.z) end, MOVE_TIME)
+    end
+    local player = Player ~= nil and Player[SEAT_COLORS[seat]] or nil
+    if player ~= nil then
+      local hand = player.getHandTransform()
+      if hand ~= nil then
+        hand.position.x = x
+        player.setHandTransform(hand)
+      end
+    end
+  end
+  return 'Seats not in use put away: ' .. join(unused) .. '; seats 1 to ' .. playerCount .. ' spread along the table'
 end
 
 function removePrivate(name, group)
@@ -297,7 +323,7 @@ function givePriorityDeal(playerCount)
   local card = object(PRIORITY_DEAL)
   local board = object(SEAT_BOARDS[seat])
   if card ~= nil and board ~= nil then
-    glide(card, board.getPosition().x, 1.2, PRIORITY_DEAL_Z, {0, 90, 0})
+    glide(card, seatX(seat, playerCount), 1.2, PRIORITY_DEAL_Z, {0, 90, 0})
   end
   return seat, 'Seat ' .. seat .. ' gets the Priority Deal'
 end

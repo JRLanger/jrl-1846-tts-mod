@@ -601,6 +601,15 @@ local function setupWorld()
   piece(env.PRIORITY_DEAL)
   for i, guid in ipairs(env.SEAT_BOARDS) do piece(guid, (i - 3) * 21.3, -27.57) end
   for _, guid in ipairs(env.SEAT_ZONES) do piece(guid) end
+  world.hands = {}
+  world.Player = {}
+  for i, color in ipairs(env.SEAT_COLORS) do
+    world.hands[color] = {position = vec((i - 3) * 21.3, 1, -27.57), rotation = vec(0, 0, 0), scale = vec(1, 1, 1)}
+    world.Player[color] = {
+      getHandTransform = function() return world.hands[color] end,
+      setHandTransform = function(t) world.hands[color] = t end,
+    }
+  end
   local counts = env.TRAIN_COUNTS[5]
   for phase, guid in ipairs(env.TRAIN_DECKS) do
     local d = piece(guid)
@@ -662,6 +671,15 @@ for _, playerCount in ipairs({2, 3, 4, 5}) do
       local unused = seat > playerCount
       check(bagHas(bag, env.SEAT_BOARDS[seat]) == unused, what .. 'seat ' .. seat .. (unused and ' put away' or ' stays'))
       check((world.objects[env.SEAT_ZONES[seat]] == nil) == unused, what .. 'seat ' .. seat .. ' zone')
+    end
+    -- seats in play spread evenly over the table length, hands with them
+    local pitch = 106.5 / playerCount
+    for seat = 1, playerCount do
+      local board = world.objects[env.SEAT_BOARDS[seat]]
+      local expected = (seat - (playerCount + 1) / 2) * pitch
+      check(math.abs(board.position.x - expected) < 0.001, what .. 'seat ' .. seat .. ' at x ' .. expected .. ', got ' .. board.position.x)
+      check(math.abs(world.hands[env.SEAT_COLORS[seat]].position.x - expected) < 0.001, what .. 'hand ' .. seat .. ' follows its seat')
+      check(board.position.z == -27.57, what .. 'seat ' .. seat .. ' stays on the table edge')
     end
     check(#world.bank.removed == (5 - playerCount) + #report.removed, what .. 'bank told about every removed seat and corporation')
     check((logged('Seats not in use') ~= nil) == (playerCount < 5), what .. 'unused seats logged')
@@ -731,7 +749,7 @@ for _, playerCount in ipairs({2, 3, 4, 5}) do
     local prioritySeat = tonumber((logged('gets the Priority Deal') or ''):match('Seat (%d)'))
     check(prioritySeat ~= nil and prioritySeat >= 1 and prioritySeat <= playerCount, what .. 'priority deal to a seat in play')
     local pd = world.objects[env.PRIORITY_DEAL]
-    check(prioritySeat ~= nil and pd.position.x == (prioritySeat - 3) * 21.3, what .. 'priority deal in front of that seat')
+    check(prioritySeat ~= nil and pd.position.x == world.objects[env.SEAT_BOARDS[prioritySeat]].position.x, what .. 'priority deal in front of that seat')
     if playerCount == 2 then
       check(countIn(bag, env.PLAYER_CARDS) == 5, what .. 'no player cards with 2 players')
       check(#world.groups == 0, what .. 'no draft deck with 2 players')
