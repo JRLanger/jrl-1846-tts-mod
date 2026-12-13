@@ -48,7 +48,7 @@ Um New Game depois disso só zera o dinheiro e o log. Para mudar o número de jo
 Com 3 a 5 jogadores, o draft (regras 3.2 a 3.23) começa sozinho quando o setup termina:
 
 - começa o assento à direita do Priority Deal (o anterior) e segue em ordem inversa dos assentos;
-- na sua vez, o jogador recebe na mão jogadores + 2 cartas do fundo do baralho. Um painel que só ele vê lista as cartas com o preço; ele escolhe uma, que vai virada para baixo para a frente do seu assento. As outras voltam para o topo do baralho em ordem aleatória;
+- na sua vez, jogadores + 2 cartas saem do fundo do baralho e ficam viradas para baixo numa fila ao lado dele (as mãos deste mod são zonas escondidas, sem uso). Um painel que só o jogador da vez vê lista as cartas com o preço; ele escolhe uma, que vai virada para baixo para a frente do seu assento. As outras voltam para o topo do baralho em ordem aleatória;
 - quando sobra só uma privada e nenhuma Player Card, ela é oferecida aberta, na ordem: cada passe baixa $10 e, a $0, o jogador da vez fica com ela (regra 3.22);
 - no fim, as privadas viram para cima no assento de cada um, o Bank cobra cada preço (Big 4 $100 e Michigan Southern $140, já com a dívida) e as Player Cards vão para o saco;
 - durante o draft o Bank não dá o dinheiro inicial da Big 4 e da Michigan Southern, para não revelar quem ficou com elas; o dinheiro entra depois da revelação;

@@ -977,8 +977,13 @@ local function draftWorld(playerCount, privates, seatedColors)
     end
     function d.takeObject(p)
       local index = p.top == false and #d.cards or 1
+      if p.guid ~= nil then
+        for i, c in ipairs(d.cards) do if c.guid == p.guid then index = i end end
+        world.rescued = (world.rescued or 0) + 1
+      end
       local c = table.remove(d.cards, index)
       c.position = vec(p.position[1], p.position[2], p.position[3])
+      if p.rotation then c.rotation = vec(p.rotation[1], p.rotation[2], p.rotation[3]) end
       world.loose[c] = true
       world.taken = (world.taken or 0) + 1
       collapse()
@@ -998,6 +1003,16 @@ local function draftWorld(playerCount, privates, seatedColors)
     local list = {}
     for o in pairs(world.loose) do table.insert(list, o) end
     return list
+  end
+  -- As in TTS: a card inside a deck has no object of its own
+  local plainGet = world.getObjectFromGUID
+  world.getObjectFromGUID = function(guid)
+    for o in pairs(world.loose) do
+      if o.type == 'Deck' then
+        for _, c in ipairs(o.cards) do if c.guid == guid then return nil end end
+      end
+    end
+    return plainGet(guid)
   end
   world.group = function(objects)
     local cards = {}
@@ -1074,6 +1089,14 @@ local function playDraft(world, env, choose, auction)
         check(world.ui['draftPick' .. i].text:find(c.name, 1, true) == 1, 'button ' .. i .. ' names ' .. c.name)
       end
       table.insert(turns, {seat = seat, count = #d.dealt})
+      for i, c in ipairs(d.dealt) do
+        local card = world.objects[c.guid]
+        for j = i + 1, #d.dealt do
+          local other = world.objects[d.dealt[j].guid]
+          check(math.abs(card.position.x - other.position.x) >= 3.4 or math.abs(card.position.z - other.position.z) >= 2.4, 'dealt cards lie apart')
+        end
+        check(card.rotation.z == 180, 'dealt cards face down')
+      end
       env.draftPick(world.Player[color], nil, 'draftPick' .. choose(names, seat))
     elseif d.phase == 'auction' then
       check(uiActive(world, 'auctionPanel') and world.ui.auctionPanel.visibility == color, 'auction panel shown only to ' .. color)
@@ -1164,6 +1187,35 @@ for _, playerCount in ipairs({3, 4, 5}) do
   end
 end
 check(draftEndings.auction > 0 and draftEndings.blanks > 0, 'simulated drafts end both ways: ' .. draftEndings.auction .. ' auctions, ' .. draftEndings.blanks .. ' without')
+
+do -- dealt cards that TTS merged into a deck are still found
+  math.randomseed(11)
+  local world, env = draftWorld(3, IN_PLAY_3, {'White'})
+  env.prioritySeat = 1
+  env.startDraft(3)
+  local first, second = world.objects[env.draft.dealt[1].guid], world.objects[env.draft.dealt[2].guid]
+  local chosenName = env.draft.dealt[2].name
+  local merged = world.group({first, second})[1]   -- the two cards stack into a deck where they lie
+  merged.position = first.position
+  check(env.getObjectFromGUID(second.guid) == nil, 'merged card has no object of its own')
+  env.draftPick(world.Player['White'], nil, 'draftPick2')
+  check(world.rescued ~= nil and world.rescued >= 1, 'the kept card is taken out of the deck it fell into')
+  local pick = env.draft.picks[3][1]
+  check(pick.name == chosenName and second.rotation.z == 180 and second.position.z < -18, 'the kept card goes face down to the pick spot')
+end
+
+do -- picks stay on the table, towards the middle
+  for _, playerCount in ipairs({3, 4, 5}) do
+    local world, env = draftWorld(playerCount, IN_PLAY_3, {'White'})
+    env.draft = {playerCount = playerCount}
+    for seat = 1, playerCount do
+      for index = 1, 6 do
+        local spot = env.pickSpotFor(seat, index)
+        check(math.abs(spot[1]) < 52 and spot[3] < -18, playerCount .. ' players, seat ' .. seat .. ' pick ' .. index .. ' on the table')
+      end
+    end
+  end
+end
 
 do -- the last private: offered in turn, $10 less per pass, free at $0
   math.randomseed(3)

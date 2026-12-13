@@ -607,11 +607,12 @@ end
 --
 -- Turns go in reverse seat order, starting with the seat before the Priority
 -- Deal seat. A turn deals players + 2 cards from the bottom of the draft deck
--- into the player's hand; a panel only that player sees lists them, and the
+-- face down in a row; a panel only that player sees lists them, and the
 -- card they keep goes face down to their pick spot in front of their seat.
 -- The others go back on top of the deck in random order (dealing from the
 -- bottom and returning to the top is the same as rule 3.2's "shuffle and add
--- to the bottom"). The draft ends when no private is left, or with the last
+-- to the bottom"). The mod's hands are tiny hidden zones, so the cards lie face
+-- down on the table and only the panel shows their names.. The draft ends when no private is left, or with the last
 -- private auction (3.22). Then everyone reveals and pays (3.23).
 -- A seat whose color nobody sits in is played by the host.
 ----------------------------------------------------------------------------
@@ -622,8 +623,9 @@ PRICES = {
   ['Chicago and Western Indiana'] = 60, ['Mail Contract'] = 80,
   ['Big 4'] = 100, ['Michigan Southern'] = 140,   -- list price plus debt, all to the bank
 }
-DEAL_DELAY = 1.5        -- for dealt cards to reach the hand before the panel shows
-PICK_SPACING = 0.7      -- picks fan out in front of the seat
+DEAL_DELAY = 1.5        -- for dealt cards to land before the panel shows
+CARD_PITCH = 3.5        -- dealt cards and picks lie one card width apart, so they never stack into a deck
+DEAL_ROW_Z = -16.5      -- the turn's cards lie face down in a row to the right of the draft deck
 MAX_PICK_BUTTONS = 7
 
 draft = nil
@@ -686,8 +688,30 @@ local function advanceTurn()
   draft.turn = draft.turn % #draft.order + 1
 end
 
+-- Picks: rows of 3 beside the Priority Deal spot, towards the middle of the table
 local function pickSpot(seat, index)
-  return {seatX(seat, draft.playerCount) + 4 + (index - 1) * PICK_SPACING, 1.3, PRIORITY_DEAL_Z}
+  local x = seatX(seat, draft.playerCount)
+  local side = x > 1 and -1 or 1
+  return {x + side * (5 + ((index - 1) % 3) * CARD_PITCH), 1.3, PRIORITY_DEAL_Z + math.floor((index - 1) / 3) * 2.6}
+end
+
+function pickSpotFor(seat, index) return pickSpot(seat, index) end
+
+-- A draft card by GUID: loose on the table, or taken out of a deck it fell into
+function findCard(guid)
+  local card = getObjectFromGUID(guid)
+  if card ~= nil then return card end
+  for _, found in ipairs(getAllObjects()) do
+    if found.type == 'Deck' then
+      for _, inside in ipairs(found.getObjects()) do
+        if inside.guid == guid then
+          local p = found.getPosition()
+          return found.takeObject({guid = guid, position = {p.x, p.y + 2, p.z}, smooth = false})
+        end
+      end
+    end
+  end
+  return nil
 end
 
 function startDraft(playerCount)
@@ -717,16 +741,14 @@ function nextDraftTurn()
   dealDraftCards(currentSeat(), count)
 end
 
--- Deals count cards from the bottom of the pile into the seat player's hand
+-- Deals count cards from the bottom of the pile, face down in a row
 function dealDraftCards(seat, count)
-  local color = colorForSeat(seat)
-  local hand = Player[color].getHandTransform()
-  local spot = {hand.position.x, hand.position.y + 1, hand.position.z}
   local pile = draftPile()
   draft.phase, draft.dealt = 'pick', {}
   local total = pile.type == 'Deck' and pile.getQuantity() or 1
   for i = 1, count do
     local card
+    local spot = {DRAFT_SPOT[1] + 4 + (i - 1) * CARD_PITCH, 1.3, DEAL_ROW_Z}
     if pile.type == 'Card' then
       card = pile
       card.setPositionSmooth(spot, false, false)
@@ -734,7 +756,7 @@ function dealDraftCards(seat, count)
       card = pile.remainder   -- the deck turned into its last card
       if card ~= nil then card.setPositionSmooth(spot, false, false) end
     else
-      card = pile.takeObject({top = false, position = spot, smooth = true})
+      card = pile.takeObject({top = false, position = spot, rotation = {0, 90, 180}, smooth = true})
     end
     if card ~= nil then table.insert(draft.dealt, {guid = card.getGUID(), name = card.getName()}) end
   end
@@ -775,7 +797,7 @@ function draftPick(player, value, id)
   -- The kept card, face down, to the seat's pick spot
   local picks = draft.picks[seat]
   table.insert(picks, {guid = chosen.guid, name = chosen.name})
-  local card = getObjectFromGUID(chosen.guid)
+  local card = findCard(chosen.guid)
   if card ~= nil then
     card.setRotation({0, 90, 180})
     card.setPositionSmooth(pickSpot(seat, #picks), false, false)
@@ -797,7 +819,7 @@ function returnToPile(guids)
   local pile = draftPile()
   local cards = {}
   for _, guid in ipairs(guids) do
-    local card = getObjectFromGUID(guid)
+    local card = findCard(guid)
     if card ~= nil then table.insert(cards, card) end
   end
   if #cards == 0 then return end
@@ -849,7 +871,7 @@ function auctionBuy(player)
   local a = draft.auction
   local picks = draft.picks[seat]
   table.insert(picks, {guid = a.guid, name = a.name, price = a.price})
-  local card = getObjectFromGUID(a.guid)
+  local card = findCard(a.guid)
   if card ~= nil then card.setPositionSmooth(pickSpot(seat, #picks), false, false) end
   announce('Seat ' .. seat .. ' buys ' .. a.name .. ' for $' .. a.price)
   Wait.time(revealDraft, MOVE_TIME + 1)
@@ -881,7 +903,7 @@ function revealDraft()
     local board = getObjectFromGUID(SEAT_BOARDS[seat])
     local bought, slot = {}, 0
     for _, pick in ipairs(draft.picks[seat]) do
-      local card = getObjectFromGUID(pick.guid)
+      local card = findCard(pick.guid)
       if isBlank(pick.name) then
         stow(pick.guid)
       else
