@@ -21,7 +21,7 @@ python3 Mod/build.py "Save Games/Publicado 2018-10-15 (Workshop 1539180846)/1539
 O mod está publicado no Steam Workshop como "1846 - The Race for the Midwest" (item 1539180846).
 Use como base o save dessa publicação, guardado em `Save Games/` (fora deste repositório).
 
-O build copia o save base, troca os scripts, dá nome às peças, completa as peças de um jogo de 5 jogadores, põe o saco "Removed at setup", limpa o estado do Bank (o jogo começa sem iniciar) e arruma a mesa. Ele confere se todo GUID citado no `Global.lua` existe no save. Os assets vêm do save base.
+O build copia o save base, troca os scripts, dá nome às peças, completa as peças de um jogo de 5 jogadores, põe o saco "Removed at setup", faz as privadas e as Player Cards esconderem nome e face quando viradas para baixo (também no draft à mão), limpa o estado do Bank (o jogo começa sem iniciar) e arruma a mesa. Ele confere se todo GUID citado no `Global.lua` existe no save. Os assets vêm do save base.
 
 A arrumação da mesa fica em `layout.py`: cada grupo de peças tem uma posição exata (fichas nos círculos das cartas das companhias, trens nas caixas das fases do mapa, privadas na ordem do setup, tiles por cor). As medidas foram tiradas no TTS e nas imagens; os comentários do arquivo explicam cada uma.
 Para jogar, gere o `.json` direto na pasta de saves do TTS. No Mac ela é `~/Library/Tabletop Simulator/Saves`; no Windows, `Documents/My Games/Tabletop Simulator/Saves`.

@@ -192,6 +192,24 @@ def add_bo_tokens(save):
 REMOVED_BAG = 'ba9001'
 
 
+DRAFT_CARD_NAMES = {
+    'Lake Shore Line', 'Michigan Central', 'Ohio & Indiana', 'Steamboat Company',
+    'Meat Packing Company', 'Tunnel Blasting Company', 'Chicago and Western Indiana',
+    'Mail Contract', 'Big 4', 'Michigan Southern',
+} | {'Player Card %d' % n for n in range(1, 6)}
+
+
+def hide_draft_cards_face_down(save):
+    """The privates and player cards go into the face-down draft deck: a face-down
+    card must not show its name or face on hover, in the automatic draft or by hand."""
+    cards = [o for o in save['ObjectStates']
+             if o.get('Name') == 'Card' and o.get('Nickname') in DRAFT_CARD_NAMES]
+    for card in cards:
+        card['HideWhenFaceDown'] = True
+    if len(cards) != len(DRAFT_CARD_NAMES):
+        sys.exit('Expected %d draft cards, found %d' % (len(DRAFT_CARD_NAMES), len(cards)))
+
+
 def add_removed_bag(save):
     """Adds the Removed at setup bag. Returns 1 if it added it."""
     if any(obj.get('GUID') == REMOVED_BAG for obj in save['ObjectStates']):
@@ -280,6 +298,7 @@ def main():
 
     walk(save['ObjectStates'])
     placed = layout.apply(save)
+    hide_draft_cards_face_down(save)
     check_global_guids(save, save['LuaScript'])
     missing = (set(SCRIPTS) | set(OBJECT_NAMES)) - found
     if missing:
