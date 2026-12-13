@@ -830,21 +830,54 @@ local function setLogArrow(buttonName, labelName, enabled)
   editBankButton(labelName, {font_color = enabled and BLACK or {128/255, 128/255, 128/255}})
 end
 
+-- The log label is centred on the Bank, so a line wider than this spills over
+-- the keypad and off the Bank: longer entries wrap, continuation indented.
+LOG_LINE_WIDTH = 44
+LOG_INDENT = '      '
+
+-- Splits one log entry into display lines of at most LOG_LINE_WIDTH characters
+function wrapLogEntry(entry)
+  local lines, line = {}, ''
+  for word in entry:gmatch('%S+') do
+    local candidate = line == '' and word or line .. ' ' .. word
+    if #candidate <= LOG_LINE_WIDTH or line == '' or line == LOG_INDENT then
+      line = line == LOG_INDENT and LOG_INDENT .. word or candidate
+    else
+      table.insert(lines, line)
+      line = LOG_INDENT .. word
+    end
+  end
+  if line ~= '' then table.insert(lines, line) end
+  return lines
+end
+
+-- Pages of display lines: whole entries, at most LOG_LINES_PER_PAGE lines a page
+function logPages()
+  local pages, page = {}, {}
+  for _, entry in ipairs(gameLog) do
+    local lines = wrapLogEntry(entry)
+    if #page > 0 and #page + #lines > LOG_LINES_PER_PAGE then
+      table.insert(pages, page)
+      page = {}
+    end
+    for _, line in ipairs(lines) do table.insert(page, line) end
+  end
+  if #page > 0 or #pages == 0 then table.insert(pages, page) end
+  return pages
+end
+
 -- Shows a page of the log. Without pageToShow it shows page 1.
 function updateLog(pageToShow)
-  local totalPages = math.max(1, math.ceil(#gameLog / LOG_LINES_PER_PAGE))
+  local pages = logPages()
+  local totalPages = #pages
   logPage = math.min(math.max(pageToShow or 1, 1), totalPages)
 
   setLogArrow('prevLogPageButton', 'prevLogPageLabel', logPage > 1)
   setLogArrow('nextLogPageButton', 'nextLogPageLabel', logPage < totalPages)
 
-  local first = 1 + (logPage - 1) * LOG_LINES_PER_PAGE
-  local last = math.min(#gameLog, first + LOG_LINES_PER_PAGE - 1)
-  local text = ''
-  for i = first, last do
-    text = text .. gameLog[i] .. '\n'
-  end
   editBankButton('logPageLabel', {label = logPage .. ' / ' .. totalPages})
+  local text = ''
+  for _, line in ipairs(pages[logPage]) do text = text .. line .. '\n' end
   editBankButton('gameLogLabel', {label = text})
 end
 

@@ -499,6 +499,28 @@ do -- new game needs confirmation
   check(label(t.bank, 'confirmNewGameYes') == '', 'YES button hidden again')
 end
 
+do -- long log lines wrap to fit the Bank, and pages count display lines
+  local t = setupTable()
+  t.env.gameLog = {}
+  t.env.insertToLog('No seating draw: 1 player seated for a 3 player game; play order is the seat order, Priority Deal to a random seat')
+  local text = label(t.bank, 'gameLogLabel')
+  local count = 0
+  for line in text:gmatch('[^\n]+') do
+    count = count + 1
+    check(#line <= t.env.LOG_LINE_WIDTH, 'log line fits: ' .. line)
+    if count > 1 then check(line:sub(1, 6) == t.env.LOG_INDENT, 'continuation is indented: ' .. line) end
+  end
+  check(count == 3, 'long entry takes 3 lines, got ' .. count)
+  check(text:find('random seat', 1, true) ~= nil, 'no words lost')
+  for i = 1, 10 do t.env.insertToLog('Removed Tunnel Blasting Company (blue square group) number ' .. i) end
+  for page = 1, 6 do
+    t.env.updateLog(page)
+    local lines = 0
+    for _ in label(t.bank, 'gameLogLabel'):gmatch('[^\n]+') do lines = lines + 1 end
+    check(lines <= t.env.LOG_LINES_PER_PAGE, 'page ' .. page .. ' has at most 12 lines, got ' .. lines)
+  end
+end
+
 do -- log pages
   local t = setupTable()
   t.env.gameLog = {}
@@ -898,7 +920,7 @@ do -- wrong number of seated players: no draw, players stay, random Priority Dea
   env.setupTable({3})
   check(world.seated.White == 'Ana' and world.seated.Red == 'Bruno', 'players stay when the count does not match')
   local found = false
-  for _, l in ipairs(world.bank.lines) do if l:find('No seating draw: 2 players seated for a 3 player game', 1, true) then found = true end end
+  for _, l in ipairs(world.bank.lines) do if l:find('No seating draw: 2 of 3 players seated', 1, true) then found = true end end
   check(found, 'log explains why there is no seating draw')
 end
 
