@@ -585,9 +585,20 @@ local function setupWorld()
     table.insert(bag.contents, o.guid)
     world.objects[o.guid] = nil
   end
-  for _, c in pairs(env.CORPORATIONS) do
-    for _, guid in ipairs({c.charter, c.zone, c.shares, c.supply}) do piece(guid) end
-    for _, guid in ipairs(c.tokens) do piece(guid) end
+  -- charters in the full grid, with their shares and tokens on them
+  for slot, name in ipairs(env.CHARTER_ORDER) do
+    local c = env.CORPORATIONS[name]
+    local x, z = env.CHARTER_COLUMNS[(slot - 1) % 2 + 1], env.CHARTER_ROW0_Z - math.floor((slot - 1) / 2) * env.CHARTER_PITCH
+    piece(c.charter, x, z)
+    piece(c.shares, x + 2, z)
+    for i, guid in ipairs(c.tokens) do piece(guid, x - 4 + i, z + 1.5) end
+    for _, guid in ipairs({c.zone, c.supply}) do piece(guid) end
+  end
+  for column, independent in ipairs(env.INDEPENDENT_BOARDS) do
+    local x, z = env.CHARTER_COLUMNS[column], env.CHARTER_ROW0_Z - 4 * env.CHARTER_PITCH
+    piece(independent.board, x, z)
+    piece(independent.pieces[1], x - 3, z - 1.5)
+    piece(independent.pieces[2], x - 4, z + 1.5)
   end
   local x = 0
   for _, name in ipairs(env.GROUP_ROW) do
@@ -739,6 +750,33 @@ for _, playerCount in ipairs({2, 3, 4, 5}) do
       for _, n in ipairs(env.TWO_PLAYER_GROUP_B) do if removed[n] then b = b + 1 end end
       check(a == 1 and b == 1, what .. 'one corporation from each two player group')
     end
+
+    -- charters left fill the grid in order, with their pieces; independents right under them
+    local slot = 0
+    for _, name in ipairs(env.CHARTER_ORDER) do
+      if not removed[name] then
+        local c = env.CORPORATIONS[name]
+        local x = env.CHARTER_COLUMNS[slot % 2 + 1]
+        local z = env.CHARTER_ROW0_Z - math.floor(slot / 2) * env.CHARTER_PITCH
+        local charter = world.objects[c.charter]
+        check(charter.position.x == x and math.abs(charter.position.z - z) < 0.001, what .. name .. ' charter in grid slot ' .. slot)
+        check(math.abs(world.objects[c.shares].position.x - (x + 2)) < 0.001 and math.abs(world.objects[c.shares].position.z - z) < 0.001, what .. name .. ' shares moved with the charter')
+        for i, guid in ipairs(c.tokens) do
+          local token = world.objects[guid]
+          check(math.abs(token.position.x - (x - 4 + i)) < 0.001 and math.abs(token.position.z - (z + 1.5)) < 0.001, what .. name .. ' token ' .. i .. ' moved with the charter')
+        end
+        slot = slot + 1
+      end
+    end
+    local independentZ = env.CHARTER_ROW0_Z - math.ceil(slot / 2) * env.CHARTER_PITCH
+    for column, independent in ipairs(env.INDEPENDENT_BOARDS) do
+      local board = world.objects[independent.board]
+      local x = env.CHARTER_COLUMNS[column]
+      check(board.position.x == x and math.abs(board.position.z - independentZ) < 0.001, what .. 'independent ' .. column .. ' under the charters')
+      check(math.abs(world.objects[independent.pieces[1]].position.z - (independentZ - 1.5)) < 0.001, what .. 'independent ' .. column .. ' 2-train moved with it')
+      check(math.abs(world.objects[independent.pieces[2]].position.x - (x - 4)) < 0.001, what .. 'independent ' .. column .. ' token moved with it')
+    end
+    check((logged('Charters closed up') ~= nil) == (#report.removed > 0), what .. 'charter grid step logged when needed')
 
     -- trains
     -- printed on the map (3-5 players) and in the two player variant

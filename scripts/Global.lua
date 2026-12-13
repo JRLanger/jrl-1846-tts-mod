@@ -13,6 +13,7 @@
 --   * removes privates and corporations at random, by group (rule 2.3);
 --     a removed corporation leaves a grey token on its home city
 --     (and, with 2 players, a grey blocking token in a second city)
+--   * closes up the charter grid
 --   * removes trains down to the counts printed on the map (rule 2.4)
 --   * gives the Priority Deal card to a random seat (rule 2.1)
 --   * 3-5 players: shuffles the privates in play with one player card per
@@ -50,6 +51,19 @@ CORPORATIONS = {
   PR      = {charter = '8da37d', zone = '80566d', shares = '81fd22', supply = '64aa09',
              tokens = {'de813b', '193971', '2e3fbd', '61d506', '6f70d7'},
              home = {3.93, 3.71}, homeCity = 'Homewood', blocking = {-6.98, 6.78}, blockingCity = 'Fort Wayne'},
+}
+
+-- Charter grid on the left of the map (same numbers as layout.py): two
+-- columns, filled row by row in this order; Big 4 and Michigan Southern sit
+-- in the row under the last charter.
+CHARTER_ORDER = {'NY', 'IC', 'GT', 'B&O', 'C&O', 'ER', 'PR'}
+CHARTER_COLUMNS = {-40.0, -29.5}
+CHARTER_ROW0_Z = 19.95
+CHARTER_PITCH = 7.0
+-- board, 2-train card and token of each independent railroad, by column
+INDEPENDENT_BOARDS = {
+  {board = '231f80', pieces = {'5c5afc', '92e068'}},   -- Big 4
+  {board = '36b3f7', pieces = {'94f183', '45a20f'}},   -- Michigan Southern
 }
 
 -- Private company cards. tokens: markers that go with the card.
@@ -274,6 +288,43 @@ function removeCorporation(name, withBlocking)
   return line
 end
 
+-- Slides a board and the pieces on it so the board ends at (x, z)
+local function moveBoard(boardGuid, pieceGuids, x, z)
+  local board = object(boardGuid)
+  if board == nil then return end
+  local from = board.getPosition()
+  local dx, dz = x - from.x, z - from.z
+  if math.abs(dx) < 0.01 and math.abs(dz) < 0.01 then return end
+  glide(board, x, from.y, z)
+  for _, guid in ipairs(pieceGuids) do
+    local piece = getObjectFromGUID(guid)
+    if piece ~= nil then
+      local p = piece.getPosition()
+      glide(piece, p.x + dx, p.y, p.z + dz)
+    end
+  end
+end
+
+-- After removals: the charters left fill the grid with no gaps
+function closeCharterGaps(removedCorporations)
+  local slot = 0
+  for _, name in ipairs(CHARTER_ORDER) do
+    if not contains(removedCorporations, name) then
+      local c = CORPORATIONS[name]
+      local column, row = slot % 2 + 1, math.floor(slot / 2)
+      local pieces = {c.shares}
+      for _, token in ipairs(c.tokens) do table.insert(pieces, token) end
+      moveBoard(c.charter, pieces, CHARTER_COLUMNS[column], CHARTER_ROW0_Z - row * CHARTER_PITCH)
+      slot = slot + 1
+    end
+  end
+  local row = math.ceil(slot / 2)
+  for column, independent in ipairs(INDEPENDENT_BOARDS) do
+    moveBoard(independent.board, independent.pieces, CHARTER_COLUMNS[column], CHARTER_ROW0_Z - row * CHARTER_PITCH)
+  end
+  return 'Charters closed up: ' .. slot .. ' corporations in play'
+end
+
 -- Takes the extra cards off the top of each train deck into the bag
 function removeTrains(playerCount)
   local counts = TRAIN_COUNTS[playerCount]
@@ -445,6 +496,7 @@ function setupTable(parameters)
   for _, name in ipairs(removedBlue) do step(function() return removePrivate(name, 'blue square') end) end
   for _, name in ipairs(removedOrange) do step(function() return removePrivate(name, 'orange circle') end) end
   for _, name in ipairs(removedCorporations) do step(function() return removeCorporation(name, twoPlayers) end) end
+  if #removedCorporations > 0 then step(function() return closeCharterGaps(removedCorporations) end) end
   step(function() return removeTrains(playerCount) end)
   step(function() return removePlayerCards(playerCount) end)
   step(function()
