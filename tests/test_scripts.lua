@@ -606,7 +606,10 @@ local function setupWorld()
   for i, color in ipairs(env.SEAT_COLORS) do
     world.hands[color] = {position = vec((i - 3) * 21.3, 1, -27.57), rotation = vec(0, 0, 0), scale = vec(1, 1, 1)}
     world.Player[color] = {
-      getHandTransform = function() return world.hands[color] end,
+      getHandTransform = function()  -- a copy, like TTS
+        local h = world.hands[color]
+        return {position = vec(h.position.x, h.position.y, h.position.z), rotation = h.rotation, scale = h.scale}
+      end,
       setHandTransform = function(t) world.hands[color] = t end,
     }
   end
