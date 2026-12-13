@@ -139,7 +139,28 @@ function onSave()
   return JSON.encode({draft = draft})
 end
 
+-- Seat board titles show who sits in each seat's colour
+function refreshSeatNames()
+  local seated = {}
+  for _, color in ipairs(getSeatedPlayers and getSeatedPlayers() or {}) do seated[color] = true end
+  for seat, guid in ipairs(SEAT_BOARDS) do
+    local board = getObjectFromGUID(guid)
+    if board ~= nil then
+      local color = SEAT_COLORS[seat]
+      local name = seated[color] and Player[color] and Player[color].steam_name or nil
+      board.call('setPlayerName', {name})
+    end
+  end
+end
+
+-- TTS events: names follow players sitting down, leaving and changing colour
+-- (a frame later, once TTS has updated the seats)
+function onPlayerChangeColor() Wait.frames(refreshSeatNames, 1) end
+function onPlayerConnect() Wait.frames(refreshSeatNames, 1) end
+function onPlayerDisconnect() Wait.frames(refreshSeatNames, 1) end
+
 function onLoad(savedData)
+  Wait.frames(refreshSeatNames, 1)
   if savedData ~= nil and savedData ~= '' then
     local saved = JSON.decode(savedData)
     if saved ~= nil and saved.draft ~= nil and saved.draft.active then
@@ -219,6 +240,7 @@ local function stow(guid, delay)
     if spot == nil then return end
     piece.setPositionSmooth(spot, false, false)
     Wait.time(function()
+      piece.setLock(false)   -- the seat boards are locked
       local bag = getObjectFromGUID(REMOVED_BAG)
       if bag ~= nil then bag.putObject(piece) end
     end, MOVE_TIME)

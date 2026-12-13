@@ -299,6 +299,11 @@ def main():
     walk(save['ObjectStates'])
     placed = layout.apply(save)
     hide_draft_cards_face_down(save)
+    # Seat boards are locked: a stray key or click must not delete or drag one
+    # (scripts still move them, e.g. when the setup spreads the seats)
+    for o in save['ObjectStates']:
+        if o['GUID'] in SEATS:
+            o['Locked'] = True
     check_global_guids(save, save['LuaScript'])
     missing = (set(SCRIPTS) | set(OBJECT_NAMES)) - found
     if missing:

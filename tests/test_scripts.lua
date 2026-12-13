@@ -265,6 +265,22 @@ do -- a 2 player game
   check(label(t.seats[3], 'seatLabel') == 'Seat 3', 'seat 3 without saved data is named Seat 3')
 end
 
+do -- seat board title: the seated player's name, set by Global.lua; no typing
+  local t = setupTable()
+  local seat = t.seats[3]
+  check(#seat.buttons == 3, 'seat board has 3 buttons (no name button), got ' .. #seat.buttons)
+  check(seat.env.changeName == nil and seat.env.input_func == nil, 'no click-to-type name')
+  seat.env.setPlayerName({'Ana'})
+  check(label(seat, 'seatLabel') == 'Seat 3 - Ana', 'title shows the player, got ' .. label(seat, 'seatLabel'))
+  seat.env.setPlayerName({'A very long Steam nickname'})
+  local long = label(seat, 'seatLabel')
+  check(long == 'Seat 3 - A very long…', 'long names are cut to 13 characters, got ' .. long)
+  seat.env.setPlayerName({})
+  check(label(seat, 'seatLabel') == 'Seat 3', 'empty seat shows only Seat 3')
+  check(seat.env.onSave == nil, 'nothing saved: the name comes back from the seated players')
+  label(seat, 'moneyLabel')
+end
+
 do -- $0 and leading zeros
   local t = setupTable()
   local logSize = #t.env.gameLog
@@ -635,6 +651,8 @@ local function setupWorld()
     function p.setRotation(v) p.rotation = vec(v[1], v[2], v[3]) end
     function p.setColorTint(c) p.tint = c end
     function p.setPositionSmooth(v) p.position = vec(v[1], v[2], v[3]) end
+    function p.setLock(v) p.locked = v end
+    function p.call(name, parameters) if name == 'setPlayerName' then p.playerName = parameters[1] or false end end
     function p.setRotationSmooth(v) p.rotation = vec(v[1], v[2], v[3]) end
     function p.destruct() p.destroyed = true; world.objects[guid] = nil end
     function p.setName(n) p.name = n end
@@ -975,6 +993,7 @@ local function draftWorld(playerCount, privates, seatedColors)
     function c.getPosition() return c.position end
     function c.setPosition(v) c.position = vec(v[1], v[2], v[3]) end
     function c.setPositionSmooth(v) c.position = vec(v[1], v[2], v[3]) end
+    function c.setLock(v) c.locked = v end
     function c.setRotation(v) c.rotation = vec(v[1], v[2], v[3]) end
     world.objects[c.guid] = c
     return c
@@ -987,6 +1006,7 @@ local function draftWorld(playerCount, privates, seatedColors)
     function d.getPosition() return d.position end
     function d.getQuantity() return #d.cards end
     function d.setPositionSmooth(v) d.position = vec(v[1], v[2], v[3]) end
+    function d.setLock(v) d.locked = v end
     function d.getObjects()
       local list = {}
       for _, c in ipairs(d.cards) do table.insert(list, {name = c.name, guid = c.guid}) end
@@ -1054,6 +1074,7 @@ local function draftWorld(playerCount, privates, seatedColors)
   for seat = 1, 5 do
     local b = {position = vec(env.seatX(seat, playerCount), 1.7, -27.57)}
     function b.getPosition() return b.position end
+    function b.call(name, parameters) if name == 'setPlayerName' then b.playerName = parameters[1] or false end end
     world.objects[env.SEAT_BOARDS[seat]] = b
   end
   local bag = {contents = {}, position = vec(-34.75, 1, -16.5)}
@@ -1251,6 +1272,32 @@ do -- picks stay on the table, towards the middle
       end
     end
   end
+end
+
+do -- the seat boards show who sits in each colour, and follow colour changes
+  local world, env = setupWorld()
+  world.seated = {White = 'Ana', Green = 'Carla'}
+  env.onLoad('')
+  local function name(seat) return world.objects[env.SEAT_BOARDS[seat]].playerName end
+  check(name(1) == 'Ana' and name(3) == 'Carla', 'seated players named on their boards')
+  check(name(2) == false and name(4) == false, 'empty seats show no name')
+  world.seated = {Red = 'Ana', Green = 'Carla'}
+  env.onPlayerChangeColor('Red')
+  check(name(1) == false and name(2) == 'Ana', 'the name follows a colour change')
+  world.seated = {Green = 'Carla'}
+  env.onPlayerDisconnect()
+  check(name(2) == false, 'a player who leaves is taken off')
+end
+
+do -- a seat board put away is unlocked before it goes into the bag
+  math.randomseed(4)
+  local world, env, bag = setupWorld()
+  env.os = {}
+  for _, guid in ipairs(env.SEAT_BOARDS) do world.objects[guid].locked = true end
+  local board5 = world.objects[env.SEAT_BOARDS[5]]
+  env.setupTable({3})
+  check(bagHas(bag, env.SEAT_BOARDS[5]) and board5.locked == false, 'seat 5 board in the bag, unlocked')
+  check(world.objects[env.SEAT_BOARDS[1]].locked == true, 'boards in play stay locked')
 end
 
 do -- setup with the automatic draft off: no draft, the log says how to draft by hand
