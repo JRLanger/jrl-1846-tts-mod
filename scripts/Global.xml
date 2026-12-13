@@ -9,24 +9,33 @@
   </HorizontalLayout>
 </Panel>
 
-<!-- Only the player whose turn it is: the cards in their hand, keep one -->
-<Panel id="draftPanel" active="false" visibility="Black" rectAlignment="MiddleRight" offsetXY="-20 40" width="330" height="430" color="#1E1E1EEE">
-  <VerticalLayout padding="12 12 12 12" spacing="6" childForceExpandHeight="false">
-    <Text id="draftTitle" fontSize="17" color="#FFFFFF" preferredHeight="56">Keep one card</Text>
-    <Button id="draftPick1" onClick="draftPick" fontSize="16" preferredHeight="40">-</Button>
-    <Button id="draftPick2" onClick="draftPick" fontSize="16" preferredHeight="40">-</Button>
-    <Button id="draftPick3" onClick="draftPick" fontSize="16" preferredHeight="40">-</Button>
-    <Button id="draftPick4" onClick="draftPick" fontSize="16" preferredHeight="40">-</Button>
-    <Button id="draftPick5" onClick="draftPick" fontSize="16" preferredHeight="40">-</Button>
-    <Button id="draftPick6" onClick="draftPick" fontSize="16" preferredHeight="40">-</Button>
-    <Button id="draftPick7" onClick="draftPick" fontSize="16" preferredHeight="40">-</Button>
+<!-- Only the player whose turn it is: the cards dealt, what each private does, keep one.
+     Global.lua sets the height for the number of cards. -->
+<Panel id="draftPanel" active="false" visibility="Black" rectAlignment="MiddleRight" offsetXY="-20 0" width="440" height="756" color="#1E1E1EEE">
+  <VerticalLayout padding="12 12 12 12" spacing="3" childForceExpandHeight="false">
+    <Text id="draftTitle" fontSize="17" color="#FFFFFF" preferredHeight="48">Keep one card</Text>
+    <Button id="draftPick1" onClick="draftPick" fontSize="15" preferredHeight="34">-</Button>
+    <Text id="draftInfo1" fontSize="13" color="#DDDDDD" alignment="UpperLeft" preferredHeight="56">-</Text>
+    <Button id="draftPick2" onClick="draftPick" fontSize="15" preferredHeight="34">-</Button>
+    <Text id="draftInfo2" fontSize="13" color="#DDDDDD" alignment="UpperLeft" preferredHeight="56">-</Text>
+    <Button id="draftPick3" onClick="draftPick" fontSize="15" preferredHeight="34">-</Button>
+    <Text id="draftInfo3" fontSize="13" color="#DDDDDD" alignment="UpperLeft" preferredHeight="56">-</Text>
+    <Button id="draftPick4" onClick="draftPick" fontSize="15" preferredHeight="34">-</Button>
+    <Text id="draftInfo4" fontSize="13" color="#DDDDDD" alignment="UpperLeft" preferredHeight="56">-</Text>
+    <Button id="draftPick5" onClick="draftPick" fontSize="15" preferredHeight="34">-</Button>
+    <Text id="draftInfo5" fontSize="13" color="#DDDDDD" alignment="UpperLeft" preferredHeight="56">-</Text>
+    <Button id="draftPick6" onClick="draftPick" fontSize="15" preferredHeight="34">-</Button>
+    <Text id="draftInfo6" fontSize="13" color="#DDDDDD" alignment="UpperLeft" preferredHeight="56">-</Text>
+    <Button id="draftPick7" onClick="draftPick" fontSize="15" preferredHeight="34">-</Button>
+    <Text id="draftInfo7" fontSize="13" color="#DDDDDD" alignment="UpperLeft" preferredHeight="56">-</Text>
   </VerticalLayout>
 </Panel>
 
 <!-- Only the player offered the last private (rule 3.22) -->
-<Panel id="auctionPanel" active="false" visibility="Black" rectAlignment="MiddleRight" offsetXY="-20 40" width="330" height="170" color="#1E1E1EEE">
+<Panel id="auctionPanel" active="false" visibility="Black" rectAlignment="MiddleRight" offsetXY="-20 40" width="440" height="250" color="#1E1E1EEE">
   <VerticalLayout padding="12 12 12 12" spacing="8" childForceExpandHeight="false">
-    <Text id="auctionTitle" fontSize="17" color="#FFFFFF" preferredHeight="60">Last private</Text>
+    <Text id="auctionTitle" fontSize="17" color="#FFFFFF" preferredHeight="48">Last private</Text>
+    <Text id="auctionInfo" fontSize="13" color="#DDDDDD" alignment="UpperLeft" preferredHeight="72">-</Text>
     <Button id="auctionBuy" onClick="auctionBuy" fontSize="16" preferredHeight="40">Buy</Button>
     <Button id="auctionPass" onClick="auctionPass" fontSize="16" preferredHeight="40">Pass</Button>
   </VerticalLayout>

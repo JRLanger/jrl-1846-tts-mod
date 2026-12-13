@@ -650,11 +650,48 @@ PRICES = {
   ['Chicago and Western Indiana'] = 60, ['Mail Contract'] = 80,
   ['Big 4'] = 100, ['Michigan Southern'] = 140,   -- list price plus debt, all to the bank
 }
+-- What each private does, as printed on its card, for players new to the game
+PRIVATE_INFO = {
+  ['Michigan Southern'] = {price = '$60 + $80 debt',   -- independent railroad: no income, it splits its revenue
+    text = 'Starts with $60 in treasury, a 2 train, and a token in Detroit (C15). Splits revenue evenly with owner.'},
+  ['Big 4'] = {price = '$40 + $60 debt',
+    text = 'Starts with $40 in treasury, a 2 train, and a token in Indianapolis (G9). Splits revenue evenly with owner.'},
+  ['Lake Shore Line'] = {income = 15,
+    text = 'The owning corporation may make an extra $0 cost tile upgrade of either Cleveland (E17) or Toledo (D14), but not both.'},
+  ['Tunnel Blasting Company'] = {income = 20,
+    text = 'Reduces, for the owning corporation, the cost of laying all mountain tiles and tunnel/pass hexsides by $20.'},
+  ['Meat Packing Company'] = {income = 15,
+    text = 'The owning corporation may place a $30 marker in either St. Louis (I1) or Chicago (D6), to add $30 to all routes run to this location.'},
+  ['Chicago and Western Indiana'] = {income = 10,
+    text = 'Reserves a token slot in Chicago (D6), in which the owning corporation may place an extra token at no cost.'},
+  ['Michigan Central'] = {income = 15,
+    text = "The owning corporation may lay up to two extra $0 cost yellow tiles in the MC's reserved hexes (B10, B12)."},
+  ['Ohio & Indiana'] = {income = 15,
+    text = "The owning corporation may lay up to two extra $0 cost yellow tiles in the O&I's reserved hexes (F14, F16)."},
+  ['Steamboat Company'] = {income = 10,
+    text = 'Place or shift the port marker among port locations (B8, C5, D14, G19, I1). Add $20 per port symbol to all routes run to this location by the owning (or assigned) company.'},
+  ['Mail Contract'] = {income = 0,
+    text = 'Adds $10 per location visited by any one train of the owning corporation. Never closes once purchased by a corporation.'},
+}
+
+-- 'Mail Contract: $80, income $0' and the card text; a player card buys nothing
+function cardInfo(name)
+  local info = PRIVATE_INFO[name]
+  if info == nil then
+    return name, 'Keep this to buy no private with this pick.'
+  end
+  local price = info.price and ('$' .. PRICES[name] .. ' (' .. info.price .. ')') or ('$' .. PRICES[name])
+  local income = info.income and (', income $' .. info.income) or ''
+  return name .. ': ' .. price .. income, info.text
+end
+
 DEAL_DELAY = 1.5        -- for dealt cards to land before the panel shows
 CARD_PITCH = 3.4        -- dealt cards and picks lie one card width apart, so they never stack into a deck
 DEAL_ROW_Z = -17.1      -- the turn's cards lie face down in a row just below the draft deck, centred on it
 PICK_ROW_PITCH = 2.3    -- a seat's 4th pick and later go in a second row, towards the map
 MAX_PICK_BUTTONS = 7
+PICK_PANEL_TOP = 84      -- title and padding, in UI pixels
+PICK_ROW_HEIGHT = 96     -- a card's button and its text
 
 draft = nil
 -- Players who draft by hand know how; they only need to find their hand
@@ -832,15 +869,15 @@ function showPickPanel()
   for i = 1, MAX_PICK_BUTTONS do
     local card = draft.dealt[i]
     if card ~= nil then
-      local label = card.name
-      if PRICES[card.name] then label = label .. ' ($' .. PRICES[card.name] .. ')' end
-      if isBlank(card.name) then label = label .. ' (buy nothing)' end
+      local label, text = cardInfo(card.name)
       UI.setAttribute('draftPick' .. i, 'text', label)
-      UI.setAttribute('draftPick' .. i, 'active', 'true')
-    else
-      UI.setAttribute('draftPick' .. i, 'active', 'false')
+      UI.setValue('draftInfo' .. i, text)
     end
+    UI.setAttribute('draftPick' .. i, 'active', card ~= nil and 'true' or 'false')
+    UI.setAttribute('draftInfo' .. i, 'active', card ~= nil and 'true' or 'false')
   end
+  -- The panel grows with the cards dealt: title, then a button and its text per card
+  UI.setAttribute('draftPanel', 'height', tostring(PICK_PANEL_TOP + #draft.dealt * PICK_ROW_HEIGHT))
   UI.setAttribute('draftPanel', 'visibility', color)
   UI.setAttribute('draftPanel', 'active', 'true')
 end
@@ -923,6 +960,8 @@ function showAuctionPanel()
   local a = draft.auction
   draftStatus('Last private: ' .. a.name .. ' for $' .. a.price .. ', offered to ' .. seatLabel(seat))
   UI.setValue('auctionTitle', 'Seat ' .. seat .. ': buy ' .. a.name .. ' for $' .. a.price .. '?')
+  local label, text = cardInfo(a.name)
+  UI.setValue('auctionInfo', label .. ' (list price). ' .. text)
   UI.setAttribute('auctionBuy', 'text', a.price == 0 and 'Take it (free)' or ('Buy for $' .. a.price))
   UI.setAttribute('auctionPass', 'active', a.price == 0 and 'false' or 'true')
   UI.setAttribute('auctionPass', 'text', 'Pass ($' .. math.max(a.price - 10, 0) .. ' to the next player)')

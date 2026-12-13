@@ -1133,6 +1133,12 @@ local function playDraft(world, env, choose, auction)
       for i, c in ipairs(d.dealt) do
         names[i] = c.name
         check(world.ui['draftPick' .. i].text:find(c.name, 1, true) == 1, 'button ' .. i .. ' names ' .. c.name)
+        local info = world.ui['draftInfo' .. i]
+        check(info ~= nil and info.active == 'true' and #info.value > 20, 'what ' .. c.name .. ' does is shown under it')
+        if env.PRIVATE_INFO[c.name] then
+          check(info.value == env.PRIVATE_INFO[c.name].text, c.name .. ' text as on the card')
+          check(world.ui['draftPick' .. i].text:find('$' .. env.PRICES[c.name], 1, true) ~= nil, c.name .. ' button shows the price')
+        end
       end
       table.insert(turns, {seat = seat, count = #d.dealt})
       for i, c in ipairs(d.dealt) do
@@ -1311,6 +1317,23 @@ do -- setup with the automatic draft off: no draft, the log says how to draft by
   check(told, 'the log says where the hands are')
 end
 
+do -- every private has its card text, price and income
+  local _, env = draftWorld(3, IN_PLAY_3, {'White'})
+  local count = 0
+  for name in pairs(env.PRICES) do
+    count = count + 1
+    local info = env.PRIVATE_INFO[name]
+    check(info ~= nil and #info.text > 40 and (info.income ~= nil or info.price ~= nil), name .. ' has its card text and income')
+    local label = env.cardInfo(name)
+    check(label:find(name .. ': $' .. env.PRICES[name], 1, true) == 1, name .. ' label: ' .. label)
+  end
+  check(count == 10, 'ten privates priced')
+  check(env.cardInfo('Big 4') == 'Big 4: $100 ($40 + $60 debt)', 'Big 4 label: ' .. env.cardInfo('Big 4'))
+  check(env.cardInfo('Mail Contract') == 'Mail Contract: $80, income $0', 'Mail Contract label')
+  local _, blank = env.cardInfo('Player Card 2')
+  check(blank:find('no private', 1, true) ~= nil, 'a player card says it buys nothing')
+end
+
 do -- Draft by hand in the middle of a turn: the dealt cards go back on the deck
   math.randomseed(13)
   local world, env = draftWorld(3, IN_PLAY_3, {'White'})
@@ -1335,6 +1358,7 @@ do -- the last private: offered in turn, $10 less per pass, free at $0
   env.prioritySeat = 1
   env.startDraft(3)
   check(env.draft.phase == 'auction' and env.draft.auction.price == 80, 'auction starts at the list price')
+  check(world.ui.auctionInfo.value:find(env.PRIVATE_INFO['Mail Contract'].text, 1, true) ~= nil, 'the auction shows what the private does')
   check(env.currentSeat() == 3, 'offered first to the seat before the Priority Deal')
   local offered = {}
   for _ = 1, 8 do
