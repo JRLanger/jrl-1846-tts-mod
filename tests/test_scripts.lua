@@ -640,32 +640,34 @@ end
 -- Global.lua: table setup
 ----------------------------------------------------------------------------
 
+local function addPiece(world, guid, x, z)
+  local p = {guid = guid, position = vec(x or 0, 1, z or 0), rotation = vec(0, 180, 0), destroyed = false}
+  function p.getPosition() return p.position end
+  function p.setPosition(v) p.position = vec(v[1], v[2], v[3]) end
+  function p.setRotation(v) p.rotation = vec(v[1], v[2], v[3]) end
+  function p.setColorTint(c) p.tint = c end
+  function p.setPositionSmooth(v)
+    p.position = vec(v[1], v[2], v[3])
+    world.moveTick = (world.moveTick or 0) + 1
+    p.movedAt = world.moveTick
+    p.maxY = math.max(p.maxY or 0, v[2])
+    if not p.locked then p.movedUnlocked = true end
+  end
+  function p.setLock(v) p.locked = v end
+  function p.getLock() return p.locked == true end
+  function p.call(name, parameters) if name == 'setPlayerName' then p.playerName = parameters[1] or false end end
+  function p.setRotationSmooth(v) p.rotation = vec(v[1], v[2], v[3]) end
+  function p.destruct() p.destroyed = true; world.objects[guid] = nil end
+  function p.setName(n) p.name = n end
+  world.objects[guid] = p
+  return p
+end
+
 -- A world with every piece Global.lua names, as simple fake objects
 local function setupWorld()
   local world = newWorld()
   world.groups = {}
-  local function piece(guid, x, z)
-    local p = {guid = guid, position = vec(x or 0, 1, z or 0), rotation = vec(0, 180, 0), destroyed = false}
-    function p.getPosition() return p.position end
-    function p.setPosition(v) p.position = vec(v[1], v[2], v[3]) end
-    function p.setRotation(v) p.rotation = vec(v[1], v[2], v[3]) end
-    function p.setColorTint(c) p.tint = c end
-    function p.setPositionSmooth(v)
-      p.position = vec(v[1], v[2], v[3])
-      world.moveTick = (world.moveTick or 0) + 1
-      p.movedAt = world.moveTick
-      p.maxY = math.max(p.maxY or 0, v[2])
-      if not p.locked then p.movedUnlocked = true end
-    end
-    function p.setLock(v) p.locked = v end
-    function p.getLock() return p.locked == true end
-    function p.call(name, parameters) if name == 'setPlayerName' then p.playerName = parameters[1] or false end end
-    function p.setRotationSmooth(v) p.rotation = vec(v[1], v[2], v[3]) end
-    function p.destruct() p.destroyed = true; world.objects[guid] = nil end
-    function p.setName(n) p.name = n end
-    world.objects[guid] = p
-    return p
-  end
+  local function piece(guid, x, z) return addPiece(world, guid, x, z) end
   local g = loadScript('Global.lua', nil, world)
   local env = g.env
   -- The draft has its own tests: here only record that it starts
@@ -695,8 +697,8 @@ local function setupWorld()
   for column, independent in ipairs(env.INDEPENDENT_BOARDS) do
     local x, z = env.CHARTER_COLUMNS[column], env.CHARTER_ROW0_Z - 4 * env.CHARTER_PITCH
     piece(independent.board, x, z)
-    piece(independent.pieces[1], x - 3, z - 1.5)
-    piece(independent.pieces[2], x - 4, z + 1.5)
+    piece(independent.train, x - 3, z - 1.5)
+    piece(independent.token, x - 4, z + 1.5)
   end
   local x = 0
   for _, name in ipairs(env.GROUP_ROW) do
@@ -897,11 +899,11 @@ for _, playerCount in ipairs({2, 3, 4, 5}) do
       local board = world.objects[independent.board]
       local x = env.CHARTER_COLUMNS[column]
       check(board.position.x == x and math.abs(board.position.z - independentZ) < 0.001, what .. 'independent ' .. column .. ' under the charters')
-      check(math.abs(world.objects[independent.pieces[1]].position.z - (independentZ - 1.5)) < 0.001, what .. 'independent ' .. column .. ' 2-train moved with it')
-      check(math.abs(world.objects[independent.pieces[2]].position.x - (x - 4)) < 0.001, what .. 'independent ' .. column .. ' token moved with it')
+      check(math.abs(world.objects[independent.train].position.z - (independentZ - 1.5)) < 0.001, what .. 'independent ' .. column .. ' 2-train moved with it')
+      check(math.abs(world.objects[independent.token].position.x - (x - 4)) < 0.001, what .. 'independent ' .. column .. ' token moved with it')
       if board.movedAt ~= nil then
         check(board.maxY >= env.CRUISE_Y and not board.movedUnlocked and not board.locked, what .. 'independent ' .. column .. ' crosses above the table, locked')
-        for _, guid in ipairs(independent.pieces) do
+        for _, guid in ipairs({independent.train, independent.token}) do
           local piece = world.objects[guid]
           check(piece.movedAt > board.movedAt and piece.position.y > board.position.y, what .. 'independent ' .. column .. ' pieces land on it after it moves')
         end
@@ -1095,6 +1097,9 @@ local function draftWorld(playerCount, privates, seatedColors)
   for i = 1, playerCount do table.insert(cards, newCard('Player Card ' .. i)) end
   world.deck = newDeck(env.shuffled(cards))
 
+  addPiece(world, '92e068', -44, -7)
+  addPiece(world, '45a20f', -34, -7)
+
   -- seats, bag, bank, players, UI
   for seat = 1, 5 do
     local b = {position = vec(env.seatX(seat, playerCount), 1.7, -27.57)}
@@ -1242,6 +1247,15 @@ for _, playerCount in ipairs({3, 4, 5}) do
 
     -- every private ends with exactly one seat, paid once at its price
     check(env.draft.active == false and env.draft.phase == 'done', what .. 'draft finished')
+    for _, home in ipairs({
+      {'92e068', -10.47, 1.42, 'Big 4 in Indianapolis'},
+      {'45a20f', -3.02, 10.41, 'Michigan Southern in Detroit'},
+    }) do
+      local token = world.objects[home[1]]
+      check(math.abs(token.position.x - home[2]) < 0.03 and math.abs(token.position.z - home[3]) < 0.03
+        and token.position.y == env.MAP_Y, what .. home[4])
+      check(token.tint == nil and not token.getLock(), what .. home[4] .. ' keeps its color and ends unlocked')
+    end
     local paid = {}
     for _, p in ipairs(world.bank.paid) do
       check(paid[p.name] == nil, what .. p.name .. ' paid once')

@@ -63,10 +63,10 @@ CHARTER_ORDER = {'NY', 'IC', 'GT', 'B&O', 'C&O', 'ER', 'PR'}
 CHARTER_COLUMNS = {-40.0, -29.5}
 CHARTER_ROW0_Z = 19.95
 CHARTER_PITCH = 7.0
--- board, 2-train card and token of each independent railroad, by column
+-- Independent boards by column; home is the printed token circle on the map.
 INDEPENDENT_BOARDS = {
-  {board = '231f80', pieces = {'5c5afc', '92e068'}},   -- Big 4
-  {board = '36b3f7', pieces = {'94f183', '45a20f'}},   -- Michigan Southern
+  {board = '231f80', train = '5c5afc', token = '92e068', home = {-10.47, 1.42}},   -- Big 4, Indianapolis (G9)
+  {board = '36b3f7', train = '94f183', token = '45a20f', home = {-3.02, 10.41}},   -- Michigan Southern, Detroit (C15)
 }
 
 -- Private company cards. tokens: markers that go with the card.
@@ -280,10 +280,10 @@ local function glide(piece, x, y, z, rotation)
   if rotation ~= nil then piece.setRotationSmooth(rotation, false, false) end
 end
 
-local function placeToken(guid, spot)
+local function placeToken(guid, spot, tint)
   local token = object(guid)
   if token == nil then return end
-  token.setColorTint(INACTIVE_TINT)
+  if tint ~= nil then token.setColorTint(tint) end
   travel(token, spot[1], MAP_Y, spot[2], {0, 180, 0})
 end
 
@@ -343,11 +343,11 @@ function removeCorporation(name, withBlocking)
   local corporation = CORPORATIONS[name]
   local bank = getObjectFromGUID(BANK)
   if bank ~= nil then bank.call('setupRemoved', {name}) end
-  placeToken(corporation.tokens[1], corporation.home)
+  placeToken(corporation.tokens[1], corporation.home, INACTIVE_TINT)
   local used = 1
   local line = 'Removed ' .. name .. ': grey token on its home, ' .. corporation.homeCity
   if withBlocking then
-    placeToken(corporation.tokens[2], corporation.blocking)
+    placeToken(corporation.tokens[2], corporation.blocking, INACTIVE_TINT)
     used = 2
     line = line .. '; grey token in ' .. corporation.blockingCity .. ' blocks it once the city is green'
   end
@@ -416,7 +416,7 @@ function closeCharterGaps(removedCorporations)
   end
   local row = math.ceil(slot / 2)
   for column, independent in ipairs(INDEPENDENT_BOARDS) do
-    moveBoard(independent.board, independent.pieces, CHARTER_COLUMNS[column], CHARTER_ROW0_Z - row * CHARTER_PITCH)
+    moveBoard(independent.board, {independent.train, independent.token}, CHARTER_COLUMNS[column], CHARTER_ROW0_Z - row * CHARTER_PITCH)
   end
   return 'Charters closed up: ' .. slot .. ' corporations in play'
 end
@@ -1078,6 +1078,9 @@ function revealDraft()
       end
     end
     announce('Seat ' .. seat .. ': ' .. (#bought > 0 and join(bought) or 'no private'))
+  end
+  for _, independent in ipairs(INDEPENDENT_BOARDS) do
+    placeToken(independent.token, independent.home)
   end
   draft.active, draft.phase = false, 'done'
   -- Let the cards land on the seats before the Bank funds Big 4 and Michigan Southern

@@ -50,7 +50,7 @@ Com 3 a 5 jogadores, o draft (regras 3.2 a 3.23) começa sozinho quando o setup 
 - começa o assento à direita do Priority Deal (o anterior) e segue em ordem inversa dos assentos;
 - na sua vez, jogadores + 2 cartas saem do fundo do baralho e ficam viradas para baixo numa fila logo abaixo dele, centralizada. Um painel que só o jogador da vez vê lista as cartas com o preço, a renda e o que cada privada faz (o texto da carta, para quem não conhece o jogo); ele escolhe uma, que vai virada para baixo para a frente do seu assento. As outras voltam para o topo do baralho em ordem aleatória;
 - quando sobra só uma privada e nenhuma Player Card, ela é oferecida aberta, na ordem: cada passe baixa $10 e, a $0, o jogador da vez fica com ela (regra 3.22);
-- no fim, as privadas viram para cima no assento de cada um, o Bank cobra cada preço (Big 4 $100 e Michigan Southern $140, já com a dívida) e as Player Cards vão para o saco;
+- no fim, as privadas viram para cima no assento de cada um, o Bank cobra cada preço (Big 4 $100 e Michigan Southern $140, já com a dívida) e as Player Cards vão para o saco. Na revelação, a ficha da Big 4 vai para Indianápolis (G9) e a da Michigan Southern para Detroit (C15);
 - durante o draft o Bank não dá o dinheiro inicial da Big 4 e da Michigan Southern, para não revelar quem ficou com elas; o dinheiro entra depois da revelação;
 - enquanto o draft corre, ninguém consegue pegar, virar ou mover o baralho, as cartas da fila e as escolhidas, nem ver o nome delas passando o mouse; elas voltam ao normal na revelação ou com "Draft by hand";
 - um assento sem ninguém sentado é jogado pelo host (dá para testar sozinho);
