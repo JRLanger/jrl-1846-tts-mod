@@ -79,6 +79,7 @@ removedEntities = {}
 -- Automatic table setup (Global.lua) on the first game. Players who set up
 -- by hand or with house rules switch it off: then only the money is set up.
 autoSetup = true
+autoDraft = true      -- with the automatic setup, 3-5 players: run the private draft too
 -- While the private draft runs (Global.lua) cards sit in hands and face down
 -- in front of the seats: Big 4 and Michigan Southern are not funded until the reveal
 draftRunning = false
@@ -207,6 +208,8 @@ for playerCount = 2, 5 do
 end
 addButton('autoSetupButton', {click_function = 'toggleAutoSetup', position = {0.93, 0.1, 1.88}, font_size = 130,
   tooltip = 'Click to switch. ON: the table is set up for the number of players. OFF: only the money; set up the table by hand or with house rules'})
+addButton('autoDraftButton', {click_function = 'toggleAutoDraft', position = {0.31, 0.1, 1.88}, font_size = 130,
+  tooltip = 'Click to switch. ON: the private draft runs by itself after the setup (3 to 5 players). OFF: draft the privates by hand'})
 addButton('confirmNewGameYes', {click_function = 'confirmNewGame', position = {-0.62, 0.1, 2.15}, font_size = 200, color = {170/255, 0, 0}, font_color = WHITE})
 addButton('confirmNewGameNo', {click_function = 'cancelNewGame', position = {0.62, 0.1, 2.15}, font_size = 200})
 
@@ -216,7 +219,7 @@ addButton('confirmNewGameNo', {click_function = 'cancelNewGame', position = {0.6
 local ALWAYS_ON = {
   bankLabel = true, bankTreasuryLabel = true, gameLogLabel = true, logPageLabel = true,
   nextLogPageButton = true, prevLogPageButton = true, nextLogPageLabel = true, prevLogPageLabel = true,
-  newGameLabel = true, confirmNewGameYes = true, confirmNewGameNo = true, autoSetupButton = true,
+  newGameLabel = true, confirmNewGameYes = true, confirmNewGameNo = true, autoSetupButton = true, autoDraftButton = true,
   buttonPressNewGame2 = true, buttonPressNewGame3 = true, buttonPressNewGame4 = true, buttonPressNewGame5 = true,
 }
 DISABLED_GREY = {150/255, 150/255, 150/255}
@@ -289,6 +292,7 @@ function onSave()
     phaseIII = phaseIII,
     gameStarted = gameStarted,
     autoSetup = autoSetup,
+    autoDraft = autoDraft,
     draftRunning = draftRunning,
     removedEntities = removedEntityList(),
   })
@@ -312,6 +316,7 @@ function onLoad(saved_data)
     phaseIII = loaded_data.phaseIII == true
     gameStarted = loaded_data.gameStarted ~= false  -- saves before v0.21 had a game going
     autoSetup = loaded_data.autoSetup ~= false
+    autoDraft = loaded_data.autoDraft ~= false
     draftRunning = loaded_data.draftRunning == true
     removedEntities = {}
     for _, entity in ipairs(loaded_data.removedEntities or {}) do removedEntities[entity] = true end
@@ -1066,13 +1071,29 @@ end
 function showAutoSetup()
   if gameStarted or pendingPlayerCount ~= nil then
     editBankButton('autoSetupButton', {width = 0, height = 0, label = ''})
+    editBankButton('autoDraftButton', {width = 0, height = 0, label = ''})
     if pendingPlayerCount == nil then
       editBankButton('newGameLabel', {label = 'Start a New Game', position = {0, 0.1, 1.88}})
     end
     return
   end
   editBankButton('autoSetupButton', {width = 1000, height = 260, label = 'Auto setup: ' .. (autoSetup and 'ON' or 'OFF')})
-  editBankButton('newGameLabel', {label = 'Select the number of players', position = {-0.31, 0.1, 1.88}})
+  -- Without the automatic setup there is no draft deck to draft from
+  if autoSetup then
+    editBankButton('autoDraftButton', {width = 1000, height = 260, label = 'Auto draft: ' .. (autoDraft and 'ON' or 'OFF')})
+    editBankButton('newGameLabel', {label = 'Number of players', position = {-0.62, 0.1, 1.88}})
+  else
+    editBankButton('autoDraftButton', {width = 0, height = 0, label = ''})
+    editBankButton('newGameLabel', {label = 'Select the number of players', position = {-0.31, 0.1, 1.88}})
+  end
+end
+
+function toggleAutoDraft()
+  if gameStarted or not autoSetup then return end
+  autoDraft = not autoDraft
+  showAutoSetup()
+  broadcastToAll(autoDraft and 'Automatic draft ON: the private draft runs by itself after the setup'
+    or 'Automatic draft OFF: draft the privates by hand', {1, 1, 1})
 end
 
 function toggleAutoSetup()
@@ -1147,7 +1168,7 @@ function newGame(playerCount)
   updateTreasuryLabels()
   -- The first game on this table also sets up the pieces (Global.lua)
   if firstGame and autoSetup then
-    Global.call('setupTable', {playerCount})
+    Global.call('setupTable', {playerCount, autoDraft})
   elseif firstGame then
     insertToLog('Automatic setup off: set up the table by hand. Hands are past the table edge, behind each seat: hover a deck and press a number key to draw that many cards into your hand')
   end

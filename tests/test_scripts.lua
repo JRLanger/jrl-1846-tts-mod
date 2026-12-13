@@ -70,7 +70,7 @@ local function newWorld()
   -- Global.lua, as the Bank sees it: records the setup calls
   world.setupCalls = {}
   world.Global = {call = function(name, parameters)
-    table.insert(world.setupCalls, {name = name, playerCount = parameters[1]})
+    table.insert(world.setupCalls, {name = name, playerCount = parameters[1], autoDraft = parameters[2]})
     return nil
   end}
   world.Wait = {
@@ -173,7 +173,7 @@ do -- buttons are created in index order, so editButton hits the right button
   for i, button in ipairs(t.bank.buttons) do
     check(button.index == button.createdAs, 'bank button ' .. tostring(button.label) .. ' created at ' .. button.createdAs .. ' but index ' .. button.index)
   end
-  check(#t.bank.buttons == 51, 'bank has 51 buttons, got ' .. #t.bank.buttons)
+  check(#t.bank.buttons == 52, 'bank has 52 buttons, got ' .. #t.bank.buttons)
 end
 
 do -- a new table (no saved Bank state) waits for the number of players
@@ -184,7 +184,7 @@ do -- a new table (no saved Bank state) waits for the number of players
   end
   check(#t.env.gameLog == 0, 'log is empty before setup')
   check(lastMessage(t):find('Select the number of players') ~= nil, 'asks for the number of players, got ' .. tostring(lastMessage(t)))
-  check(label(t.bank, 'newGameLabel'):find('Select the number of players') ~= nil, 'bank label asks for the number of players')
+  check(label(t.bank, 'newGameLabel'):find('Number of players') ~= nil, 'bank label asks for the number of players')
   for _, name in ipairs({'entityButton6', 'transferButton', 'b5', 'bclear', 'payFullButton', 'buttonPayoutCompany', 'operationValueLabel'}) do
     check(button(t.bank, name).width == 0 and button(t.bank, name).height == 0, name .. ' has no size before setup')
     check(button(t.bank, name).font_color[1] == t.env.DISABLED_GREY[1], name .. ' has grey text before setup')
@@ -571,6 +571,30 @@ do -- the first new game sets up the table through Global; later ones do not
   check(treasury(t, 15) == 7500 - 1600, 'later new game still resets the money')
 end
 
+do -- the automatic draft can be switched off before the game starts
+  local t = setupTable(0)
+  check(button(t.bank, 'autoDraftButton').label == 'Auto draft: ON' and button(t.bank, 'autoDraftButton').width > 0, 'auto draft switch shown, ON')
+  t.env.toggleAutoDraft()
+  check(button(t.bank, 'autoDraftButton').label == 'Auto draft: OFF', 'draft switch shows OFF')
+  check(lastMessage(t):find('Automatic draft OFF', 1, true) ~= nil, 'draft switch is announced')
+  local saved = t.env.onSave()
+  local t2 = setupTable(0)
+  t2.env.onLoad(saved)
+  check(button(t2.bank, 'autoDraftButton').label == 'Auto draft: OFF', 'draft switch survives save and load')
+  t.env.toggleAutoSetup()
+  check(button(t.bank, 'autoDraftButton').width == 0, 'no draft switch without the automatic setup')
+  t.env.toggleAutoDraft()
+  check(t.env.autoDraft == false, 'draft switch does nothing without the automatic setup')
+  t.env.toggleAutoSetup()
+  check(button(t.bank, 'autoDraftButton').width > 0, 'draft switch back with the automatic setup')
+  t.env.askNewGame(3); t.env.confirmNewGame()
+  local call = t.world.setupCalls[#t.world.setupCalls]
+  check(call ~= nil and call.autoDraft == false, 'the Bank tells the setup the draft is off')
+  check(button(t.bank, 'autoDraftButton').width == 0, 'draft switch hidden once the game starts')
+  t.env.toggleAutoDraft()
+  check(t.env.autoDraft == false, 'draft switch does nothing once the game started')
+end
+
 do -- automatic setup can be switched off: then only the money is set up
   local t = setupTable(0)
   check(button(t.bank, 'autoSetupButton').label == 'Auto setup: ON' and button(t.bank, 'autoSetupButton').width > 0, 'auto setup switch shown, ON')
@@ -589,6 +613,7 @@ do -- automatic setup can be switched off: then only the money is set up
   check(label(t.bank, 'newGameLabel') == 'Start a New Game', 'label back to Start a New Game')
   t.env.toggleAutoSetup()
   check(t.env.autoSetup == false, 'switch does nothing once the game started')
+  check(button(t.bank, 'autoDraftButton').width == 0, 'draft switch hidden once the game starts')
   t.env.askNewGame(4)
   check(button(t.bank, 'autoSetupButton').width == 0, 'switch stays hidden while confirming a new game')
   t.env.cancelNewGame()
@@ -1226,6 +1251,29 @@ do -- picks stay on the table, towards the middle
       end
     end
   end
+end
+
+do -- setup with the automatic draft off: no draft, the log says how to draft by hand
+  math.randomseed(2)
+  local world, env = setupWorld()
+  env.os = {}
+  env.setupTable({4, false})
+  check(world.draftStarted == nil, 'no automatic draft when it is off')
+  local told = false
+  for _, line in ipairs(world.bank.lines) do if line:find('draft the privates by hand', 1, true) and line:find('number key', 1, true) then told = true end end
+  check(told, 'the log says how to draft by hand')
+end
+
+do -- Draft by hand in the middle of a turn: the dealt cards go back on the deck
+  math.randomseed(13)
+  local world, env = draftWorld(3, IN_PLAY_3, {'White'})
+  env.prioritySeat = 1
+  env.startDraft(3)
+  local before = world.deck.getQuantity()
+  check(#env.draft.dealt == 5 and before == 4, 'five cards dealt')
+  env.stopDraft(world.Player['White'])
+  check(world.deck.getQuantity() == 9 and #env.draft.dealt == 0, 'stop puts the dealt cards back on the deck, got ' .. world.deck.getQuantity())
+  check(world.deck.interactable == true, 'the deck is free to handle')
 end
 
 do -- the last private: offered in turn, $10 less per pass, free at $0

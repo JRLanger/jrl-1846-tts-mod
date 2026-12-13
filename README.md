@@ -45,7 +45,7 @@ Um New Game depois disso só zera o dinheiro e o log. Para mudar o número de jo
 
 ## Draft das privadas
 
-Com 3 a 5 jogadores, o draft (regras 3.2 a 3.23) começa sozinho quando o setup termina:
+Com 3 a 5 jogadores, o draft (regras 3.2 a 3.23) começa sozinho quando o setup termina, se o botão "Auto draft" do The Bank estiver ON (ele aparece ao lado do "Auto setup" antes de escolher o número de jogadores; com ele OFF, o log explica como fazer o draft à mão):
 
 - começa o assento à direita do Priority Deal (o anterior) e segue em ordem inversa dos assentos;
 - na sua vez, jogadores + 2 cartas saem do fundo do baralho e ficam viradas para baixo numa fila logo abaixo dele, centralizada (as mãos deste mod são zonas escondidas, sem uso). Um painel que só o jogador da vez vê lista as cartas com o preço; ele escolhe uma, que vai virada para baixo para a frente do seu assento. As outras voltam para o topo do baralho em ordem aleatória;
@@ -54,7 +54,7 @@ Com 3 a 5 jogadores, o draft (regras 3.2 a 3.23) começa sozinho quando o setup 
 - durante o draft o Bank não dá o dinheiro inicial da Big 4 e da Michigan Southern, para não revelar quem ficou com elas; o dinheiro entra depois da revelação;
 - enquanto o draft corre, ninguém consegue pegar, virar ou mover o baralho, as cartas da fila e as escolhidas, nem ver o nome delas passando o mouse; elas voltam ao normal na revelação ou com "Draft by hand";
 - um assento sem ninguém sentado é jogado pelo host (dá para testar sozinho);
-- o botão "Draft by hand", no topo da tela, desliga o draft automático; o save guarda um draft em andamento.
+- o botão "Draft by hand", no topo da tela, desliga o draft automático no meio e devolve ao baralho as cartas da vez; o save guarda um draft em andamento.
 
 Com 2 jogadores a compra das privadas continua à mão.
 

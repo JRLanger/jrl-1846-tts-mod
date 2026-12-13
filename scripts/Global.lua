@@ -542,6 +542,7 @@ end
 -- corporations, removedPrivates = removed privates}.
 function setupTable(parameters)
   local playerCount = parameters[1]
+  local autoDraft = parameters[2] ~= false
   if os ~= nil and os.time ~= nil then math.randomseed(os.time()) end
   local twoPlayers = playerCount == 2
 
@@ -588,11 +589,15 @@ function setupTable(parameters)
     step(function() return 'Table ready: buy the privates, Priority Deal player first' end)
   else
     step(function() return makeDraftDeck(inPlay, playerCount) end)
-    step(function()
-      -- The draft deck forms a moment after its last card lands
-      Wait.time(function() startDraft(playerCount) end, 3)
-      return 'Table ready: the private draft starts (rule 3.2)'
-    end)
+    if autoDraft then
+      step(function()
+        -- The draft deck forms a moment after its last card lands
+        Wait.time(function() startDraft(playerCount) end, 3)
+        return 'Table ready: the private draft starts (rule 3.2)'
+      end)
+    else
+      step(function() return 'Table ready: draft the privates by hand (rule 3.2). ' .. HAND_DRAW_HELP end)
+    end
   end
   runSteps(steps)
 
@@ -630,6 +635,8 @@ PICK_ROW_PITCH = 2.3    -- a seat's 4th pick and later go in a second row, towar
 MAX_PICK_BUTTONS = 7
 
 draft = nil
+HAND_DRAW_HELP = 'Hover the Private Draft deck and press a number key to draw that many cards into your hand' ..
+  ' (past the table edge, behind your seat); drag the ones you return back onto the deck'
 
 local function isBlank(name) return name:find('^Player Card') ~= nil end
 
@@ -977,6 +984,13 @@ end
 -- Button for everyone: stop the automation, players finish by hand
 function stopDraft(player)
   if draft == nil or not draft.active then return end
+  -- The turn's cards go back on the deck, so the draft by hand starts clean
+  if draft.phase == 'pick' and #draft.dealt > 0 then
+    local guids = {}
+    for _, c in ipairs(draft.dealt) do table.insert(guids, c.guid) end
+    returnToPile(shuffled(guids))
+    draft.dealt = {}
+  end
   protectDraft(false)
   draft.active = false
   UI.setAttribute('draftPanel', 'active', 'false')
@@ -984,8 +998,7 @@ function stopDraft(player)
   UI.setAttribute('draftStatus', 'active', 'false')
   bankCall('setDraftRunning', {false})
   announce('Automatic draft stopped' .. (player and player.steam_name and (' by ' .. player.steam_name) or '') .. ': finish the draft by hand')
-  announce('Draft by hand: hover the Private Draft deck and press a number key to draw that many cards into your hand' ..
-    ' (past the table edge, behind your seat); drag the ones you return back onto the deck')
+  announce('Draft by hand: ' .. HAND_DRAW_HELP)
 end
 
 -- After loading a save in the middle of a draft
