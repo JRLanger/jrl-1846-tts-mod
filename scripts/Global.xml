@@ -9,16 +9,6 @@
   </HorizontalLayout>
 </Panel>
 
-<!-- Draft by hand: everyone; the return button acts on the clicking player's hand -->
-<Panel id="manualDraft" active="false" rectAlignment="UpperCenter" offsetXY="0 -80" width="700" height="44" color="#000000CC">
-  <HorizontalLayout padding="12 8 6 6" spacing="10" childForceExpandWidth="false">
-    <Text fontSize="16" color="#FFFFFF" alignment="MiddleLeft" preferredWidth="300">Draft by hand: draw with a number key, keep one</Text>
-    <Button id="manualReturn" onClick="returnToBottom" fontSize="14" preferredWidth="250"
-      tooltip="Shuffles the draft cards in your hand and puts them at the bottom of the Private Draft deck (rule 3.2)">Return the rest to the bottom</Button>
-    <Button id="manualClose" onClick="closeManualDraft" fontSize="14" preferredWidth="90" tooltip="Hide this bar for everyone">Close</Button>
-  </HorizontalLayout>
-</Panel>
-
 <!-- Only the player whose turn it is: the cards in their hand, keep one -->
 <Panel id="draftPanel" active="false" visibility="Black" rectAlignment="MiddleRight" offsetXY="-20 40" width="330" height="430" color="#1E1E1EEE">
   <VerticalLayout padding="12 12 12 12" spacing="6" childForceExpandHeight="false">

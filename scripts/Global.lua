@@ -135,9 +135,8 @@ STAGGER = 0.25       -- between pieces of the same step
 ----------------------------------------------------------------------------
 
 function onSave()
-  local manual = UI ~= nil and UI.getAttribute('manualDraft', 'active') == 'true'
-  if (draft == nil or not draft.active) and not manual then return '' end
-  return JSON.encode({draft = draft, manualDraft = manual})
+  if draft == nil or not draft.active then return '' end
+  return JSON.encode({draft = draft})
 end
 
 function onLoad(savedData)
@@ -147,7 +146,6 @@ function onLoad(savedData)
       draft = saved.draft
       Wait.time(resumeDraft, 1)
     end
-    if saved ~= nil and saved.manualDraft then showManualDraft(true) end
   end
 end
 
@@ -598,10 +596,7 @@ function setupTable(parameters)
         return 'Table ready: the private draft starts (rule 3.2)'
       end)
     else
-      step(function()
-        showManualDraft(true)
-        return 'Table ready: draft the privates by hand (rule 3.2). ' .. HAND_DRAW_HELP
-      end)
+      step(function() return 'Table ready: draft the privates by hand (rule 3.2). ' .. HAND_DRAW_HELP end)
     end
   end
   runSteps(steps)
@@ -641,8 +636,7 @@ MAX_PICK_BUTTONS = 7
 
 draft = nil
 HAND_DRAW_HELP = 'Hover the Private Draft deck and press a number key to draw that many cards into your hand' ..
-  ' (past the table edge, behind your seat). Drag the card you keep face down in front of your seat, then click' ..
-  ' "Return the rest to the bottom" at the top of the screen'
+  ' (past the table edge, behind your seat); drag the ones you return back onto the deck'
 
 local function isBlank(name) return name:find('^Player Card') ~= nil end
 
@@ -1004,7 +998,6 @@ function stopDraft(player)
   UI.setAttribute('draftStatus', 'active', 'false')
   bankCall('setDraftRunning', {false})
   announce('Automatic draft stopped' .. (player and player.steam_name and (' by ' .. player.steam_name) or '') .. ': finish the draft by hand')
-  showManualDraft(true)
   announce('Draft by hand: ' .. HAND_DRAW_HELP)
 end
 
@@ -1017,78 +1010,4 @@ function resumeDraft()
   if draft.phase == 'auction' then return showAuctionPanel() end
   if draft.phase == 'pick' and #draft.dealt > 0 then return showPickPanel() end
   nextDraftTurn()
-end
-
-----------------------------------------------------------------------------
--- Draft by hand (Auto draft OFF, or "Draft by hand")
---
--- Players draw with the TTS number keys, which take cards from the top of the
--- deck into their hand. Rule 3.2 puts the cards not kept, shuffled, at the
--- bottom; TTS can only put cards on top of a deck, so a button does it.
-----------------------------------------------------------------------------
-
-function showManualDraft(show)
-  if UI == nil then return end
-  UI.setAttribute('manualDraft', 'active', show and 'true' or 'false')
-end
-
--- Button in the manual draft bar
-function closeManualDraft()
-  showManualDraft(false)
-end
-
-local function isDraftCard(name) return PRICES[name] ~= nil or isBlank(name) end
-
--- Button in the manual draft bar: the clicking player's draft cards in hand go,
--- shuffled, to the bottom of the draft deck
-function returnToBottom(player)
-  if player == nil then return end
-  local cards = {}
-  for _, object in ipairs(Player[player.color].getHandObjects()) do
-    if isDraftCard(object.getName()) then table.insert(cards, object) end
-  end
-  if #cards == 0 then
-    broadcastToColor('No draft cards in your hand to return', player.color, {1, 0.6, 0.2})
-    return
-  end
-  cards = shuffled(cards)
-  local who = player.steam_name or player.color
-  local pile = draftPile()
-  local spot = {DRAFT_SPOT[1], 1.5, DRAFT_SPOT[2]}
-
-  if pile == nil or pile.type == 'Card' then
-    -- No deck left: the returned cards make the deck, under the last card if there is one
-    if pile ~= nil then pile.setPosition({DRAFT_SPOT[1], 4, DRAFT_SPOT[2]}) end
-    for i, card in ipairs(cards) do
-      card.setRotation({0, 90, 180})
-      card.setPosition({DRAFT_SPOT[1], 1 + 0.05 * i, DRAFT_SPOT[2]})
-    end
-    Wait.frames(function()
-      local made = #cards > 1 and group(cards) or {cards[1]}
-      Wait.frames(function()
-        local deck = draftPile()
-        if pile ~= nil and deck ~= nil and deck.type == 'Deck' then deck.putObject(pile) end
-        local final = draftPile()
-        if final ~= nil and final.type == 'Deck' then final.setName('Private Draft') end
-      end, 10)
-    end, 5)
-    announce(who .. ' returned ' .. #cards .. ' card' .. (#cards == 1 and '' or 's') .. ' to the bottom of the draft deck')
-    return
-  end
-
-  -- On top, then every card that was in the deck moves from the bottom to the top
-  local below = pile.getQuantity()
-  for _, card in ipairs(cards) do
-    card.setRotation({0, 90, 180})
-    pile.putObject(card)
-  end
-  local p = pile.getPosition()
-  local function cycle(left)
-    if left == 0 then return end
-    local card = pile.takeObject({top = false, position = {p.x, p.y + 2, p.z}, smooth = false})
-    pile.putObject(card)
-    Wait.frames(function() cycle(left - 1) end, 2)
-  end
-  Wait.frames(function() cycle(below) end, 5)
-  announce(who .. ' returned ' .. #cards .. ' card' .. (#cards == 1 and '' or 's') .. ' to the bottom of the draft deck')
 end
