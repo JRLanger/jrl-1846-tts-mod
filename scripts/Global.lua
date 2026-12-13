@@ -71,6 +71,8 @@ INDEPENDENT_BOARDS = {
 
 -- Private company cards. tokens: markers that go with the card.
 PRIVATES = {
+  ['Little Miami'] = {card = 'ae0418'},
+  ['Boomtown'] = {card = 'ae0419', tokens = {'ae0420', 'ae0421'}},
   ['Big 4']                       = {card = 'd44637'},
   ['Michigan Southern']           = {card = 'e5ffba'},
   ['Chicago and Western Indiana'] = {card = '0b55c4'},
@@ -84,8 +86,8 @@ PRIVATES = {
 }
 ALWAYS_IN = {'Big 4', 'Michigan Southern', 'Chicago and Western Indiana', 'Mail Contract'}
 -- The row under the map with the blue square and orange circle privates, in table order
-GROUP_ROW = {'Steamboat Company', 'Meat Packing Company', 'Tunnel Blasting Company',
-             'Lake Shore Line', 'Michigan Central', 'Ohio & Indiana'}
+GROUP_ROW = {'Boomtown', 'Steamboat Company', 'Meat Packing Company', 'Tunnel Blasting Company',
+             'Lake Shore Line', 'Michigan Central', 'Ohio & Indiana', 'Little Miami'}
 
 PLAYER_CARDS = {'50cd9e', 'd643a3', 'a7faec', '2d90aa', '3a70bf'}   -- Player Card 1-5
 PRIORITY_DEAL = '9dbf1b'
@@ -114,7 +116,7 @@ ORANGE = {'Lake Shore Line', 'Michigan Central', 'Ohio & Indiana'}
 BLUE = {'Steamboat Company', 'Meat Packing Company', 'Tunnel Blasting Company'}
 GREEN = {'C&O', 'ER', 'PR'}
 REMOVE_PER_GROUP = {[3] = 2, [4] = 1, [5] = 0}
--- Two player variant: one private from each group, one corporation from each of these
+-- Two player variant: keep two privates from each group, one corporation from each of these
 TWO_PLAYER_GROUP_A = {'GT', 'NY', 'ER', 'PR'}
 TWO_PLAYER_GROUP_B = {'B&O', 'C&O', 'IC'}
 
@@ -605,6 +607,15 @@ function runSteps(steps, index)
   Wait.time(function() runSteps(steps, index + 1) end, STEP_DELAY)
 end
 
+-- First printing excludes both new privates even with manual setup.
+function excludeSecondPrinting()
+  for _, name in ipairs({'Boomtown', 'Little Miami'}) do
+    if getObjectFromGUID(PRIVATES[name].card) ~= nil then
+      announce(removePrivate(name, 'second printing'))
+    end
+  end
+end
+
 -- parameters[1] is the number of players (2-5). Decides everything at once,
 -- then plays the steps. Returns what it decided: {removed = removed
 -- corporations, removedPrivates = removed privates}.
@@ -614,9 +625,16 @@ function setupTable(parameters)
   if os ~= nil and os.time ~= nil then math.randomseed(os.time()) end
   local twoPlayers = playerCount == 2
 
+  local secondPrinting = parameters[3] == true
   local perGroup = twoPlayers and 1 or REMOVE_PER_GROUP[playerCount]
-  local removedOrange, keptOrange = pickRandom(ORANGE, perGroup)
-  local removedBlue, keptBlue = pickRandom(BLUE, perGroup)
+  local orange, blue = ORANGE, BLUE
+  if secondPrinting then
+    orange = {'Little Miami', table.unpack(ORANGE)}
+    blue = {'Boomtown', table.unpack(BLUE)}
+  end
+  local privateRemovals = perGroup + (secondPrinting and 1 or 0)
+  local removedOrange, keptOrange = pickRandom(orange, privateRemovals)
+  local removedBlue, keptBlue = pickRandom(blue, privateRemovals)
   local removedCorporations
   if twoPlayers then
     removedCorporations = {pickRandom(TWO_PLAYER_GROUP_A, 1)[1], pickRandom(TWO_PLAYER_GROUP_B, 1)[1]}
@@ -640,6 +658,7 @@ function setupTable(parameters)
     return line
   end)
   if playerCount < #SEAT_BOARDS then step(function() return removeSeats(playerCount) end) end
+  if not secondPrinting then step(excludeSecondPrinting) end
   for _, name in ipairs(removedBlue) do step(function() return removePrivate(name, 'blue square') end) end
   for _, name in ipairs(removedOrange) do step(function() return removePrivate(name, 'orange circle') end) end
   for _, name in ipairs(removedCorporations) do step(function() return removeCorporation(name, twoPlayers) end) end
@@ -691,6 +710,7 @@ end
 ----------------------------------------------------------------------------
 
 PRICES = {
+  ['Little Miami'] = 40, ['Boomtown'] = 40,
   ['Lake Shore Line'] = 40, ['Michigan Central'] = 40, ['Ohio & Indiana'] = 40,
   ['Steamboat Company'] = 40, ['Meat Packing Company'] = 60, ['Tunnel Blasting Company'] = 60,
   ['Chicago and Western Indiana'] = 60, ['Mail Contract'] = 80,
@@ -698,6 +718,10 @@ PRICES = {
 }
 -- What each private does, as printed on its card, for players new to the game
 PRIVATE_INFO = {
+  ['Little Miami'] = {income = 15,
+    text = 'If no track exists from Cincinnati (H12) to Dayton (G13), the owning corporation may lay/upgrade one extra $0 cost tile in each of these hexes that adds connecting track.'},
+  ['Boomtown'] = {income = 10,
+    text = 'The owning corporation may place a $20 token in Cincinnati (H12), to add $20 to all of its routes run to this location.'},
   ['Michigan Southern'] = {price = '$60 + $80 debt',   -- independent railroad: no income, it splits its revenue
     text = 'Starts with $60 in treasury, a 2 train, and a token in Detroit (C15). Splits revenue evenly with owner.'},
   ['Big 4'] = {price = '$40 + $60 debt',

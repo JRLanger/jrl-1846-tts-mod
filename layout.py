@@ -76,6 +76,7 @@ PRIVATE_TOKEN_Z = PRIVATE_ROW_Z[1] - CARD_D / 2 - 0.65
 PRIVATE_ROW_Z.append(PRIVATE_TOKEN_Z - 0.65 - CARD_D / 2)
 # tokens that go under their private card
 PRIVATE_TOKENS = {
+    'Boomtown': ['Pork Production Token', 'Pork Production Token'],
     'Steamboat Company': ['Steamboat Port Token', 'Steamboat Corporation Token'],
     'Meat Packing Company': ['Meat Packing Token', 'Meat Packing Token'],
 }
@@ -195,6 +196,8 @@ def apply(save):
 
     # Private companies under the map
     for row_names, z in zip(PRIVATE_ROWS, PRIVATE_ROW_Z):
+        if 'Steamboat Company' in row_names and loose('Boomtown', 'Card'):
+            row_names = ['Boomtown', *row_names, 'Little Miami']
         x0 = MAP_CX - (len(row_names) - 1) * PRIVATE_PITCH_X / 2
         for i, name in enumerate(row_names):
             x = x0 + i * PRIVATE_PITCH_X

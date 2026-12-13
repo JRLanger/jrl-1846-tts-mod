@@ -10,9 +10,12 @@ pieces (cards, tokens, decks, zones), adds the missing B&O station tokens and\nt
 table (layout.py).
 Everything else (positions, assets, saved state) comes from the base save.
 """
+import argparse
+import copy
 import json
 import os
 import sys
+from urllib.parse import urlsplit
 
 import layout
 
@@ -169,7 +172,6 @@ def script_for(guid):
 
 def add_bo_tokens(save):
     """Puts the 4 B&O station tokens on the B&O charter. Returns how many it added."""
-    import copy
     top = {obj.get('GUID'): obj for obj in save['ObjectStates']}
     if any(guid in top for guid in BO_TOKEN_GUIDS):
         return 0
@@ -249,8 +251,7 @@ def add_rulebook(save):
                       'scaleX': 2.6, 'scaleY': 1.0, 'scaleZ': 2.6},
         'Nickname': '1846 Rules (GMT Games, 2nd edition)',
         'Description': 'Official rulebook, loaded from GMT Games. Hover it and use the arrows to turn pages. '
-                       'The 2nd edition adds three privates (Little Miami, Boomtown, Pork Production) '
-                       'that are not in this table.',
+                       'The second printing adds Little Miami and Boomtown. Pork Production markers expire in phase IV.',
         'GMNotes': '', 'ColorDiffuse': {'r': 1.0, 'g': 1.0, 'b': 1.0},
         'Locked': True, 'Grid': False, 'Snap': False, 'IgnoreFoW': False, 'MeasureMovement': False,
         'DragSelectable': True, 'Autoraise': True, 'Sticky': True, 'Tooltip': True,
@@ -261,10 +262,38 @@ def add_rulebook(save):
     return 1
 
 
-def check_global_guids(save, script):
+PRINTING_GUIDS = {'ae0418', 'ae0419', 'ae0420', 'ae0421'}
+
+
+def add_second_printing(save, deck_url, pork_url):
+    objects = save['ObjectStates']
+    top = {obj['GUID']: obj for obj in objects}
+    if PRINTING_GUIDS.intersection(top):
+        sys.exit('Build from the original Workshop save: second-printing GUIDs already present.')
+    # All cards sharing deck ID 4 need the same face sheet when TTS combines them.
+    for obj in objects:
+        sheet = obj.get('CustomDeck', {}).get('4')
+        if sheet:
+            sheet['FaceURL'] = deck_url
+    for guid, card_id, name in [('ae0418', 418, 'Little Miami'), ('ae0419', 419, 'Boomtown')]:
+        card = copy.deepcopy(top['e7b9ac'])
+        card.update(GUID=guid, CardID=card_id, Nickname=name, Description='', HideWhenFaceDown=True)
+        objects.append(card)
+    for guid in ('ae0420', 'ae0421'):
+        token = copy.deepcopy(top['0d5d21'])
+        token.update(GUID=guid, Nickname='Pork Production Token',
+                     Description='Boomtown: +$20 in Cincinnati (H12). Remove in phase IV.')
+        token['CustomImage']['ImageURL'] = pork_url
+        objects.append(token)
+    top[BANK]['LuaScript'] = 'printingAvailable = true\n' + top[BANK]['LuaScript']
+
+
+def check_global_guids(save, script, second_printing):
     """Every GUID Global.lua names must be in the save (top level)."""
     import re
     top = {obj.get('GUID') for obj in save['ObjectStates']}
+    if not second_printing:
+        top.update(PRINTING_GUIDS)
     missing = sorted(set(re.findall(r"'([0-9a-f]{6})'", script)) - top)
     if missing:
         sys.exit('Global.lua names pieces that are not on the table: ' + ', '.join(missing))
@@ -272,7 +301,6 @@ def check_global_guids(save, script):
 
 def add_five_player_trains(save):
     """Brings the train decks up to the 5 player counts. Returns how many cards it added."""
-    import copy
     top = {obj.get('GUID'): obj for obj in save['ObjectStates']}
     added = 0
     for deck_guid, (count, new_guid) in FIVE_PLAYER_TRAINS.items():
@@ -291,11 +319,24 @@ def add_five_player_trains(save):
 
 
 def main():
-    base, output = sys.argv[1], sys.argv[2]
+    parser = argparse.ArgumentParser(description='Build the JRL 1846 TTS save.')
+    parser.add_argument('base')
+    parser.add_argument('output')
+    parser.add_argument('name', nargs='?')
+    parser.add_argument('--deck-url', help='Steam Cloud URL of Deck-Privates-2021.png')
+    parser.add_argument('--pork-url', help='Steam Cloud URL of Pork-Front.png')
+    args = parser.parse_args()
+    if args.deck_url is not None or args.pork_url is not None:
+        for url in (args.deck_url, args.pork_url):
+            if not url or urlsplit(url).scheme not in ('http', 'https') or not urlsplit(url).hostname:
+                parser.error('Supply both --deck-url and --pork-url as direct HTTP(S) links.')
+        if args.deck_url == args.pork_url:
+            parser.error('The two textures must have different URLs.')
+    base, output = args.base, args.output
     with open(base, encoding='utf-8') as f:
         save = json.load(f)
-    if len(sys.argv) > 3:
-        save['SaveName'] = sys.argv[3]
+    if args.name:
+        save['SaveName'] = args.name
 
     with open(os.path.join(SCRIPTS_DIR, 'Global.lua'), encoding='utf-8') as f:
         save['LuaScript'] = f.read()
@@ -329,6 +370,8 @@ def main():
             walk(obj.get('ContainedObjects', []))
 
     walk(save['ObjectStates'])
+    if args.deck_url:
+        add_second_printing(save, args.deck_url, args.pork_url)
     placed = layout.apply(save)
     hide_draft_cards_face_down(save)
     # Seat boards are locked: a stray key or click must not delete or drag one
@@ -336,7 +379,7 @@ def main():
     for o in save['ObjectStates']:
         if o['GUID'] in SEATS:
             o['Locked'] = True
-    check_global_guids(save, save['LuaScript'])
+    check_global_guids(save, save['LuaScript'], bool(args.deck_url))
     missing = (set(SCRIPTS) | set(OBJECT_NAMES)) - found
     if missing:
         sys.exit('Objects not found in the base save: ' + ', '.join(sorted(missing)))

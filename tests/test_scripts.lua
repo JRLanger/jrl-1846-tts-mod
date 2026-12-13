@@ -70,7 +70,7 @@ local function newWorld()
   -- Global.lua, as the Bank sees it: records the setup calls
   world.setupCalls = {}
   world.Global = {call = function(name, parameters)
-    table.insert(world.setupCalls, {name = name, playerCount = parameters[1], autoDraft = parameters[2]})
+    table.insert(world.setupCalls, {name = name, playerCount = parameters[1], autoDraft = parameters[2], secondPrinting = parameters[3]})
     return nil
   end}
   world.Wait = {
@@ -173,7 +173,7 @@ do -- buttons are created in index order, so editButton hits the right button
   for i, button in ipairs(t.bank.buttons) do
     check(button.index == button.createdAs, 'bank button ' .. tostring(button.label) .. ' created at ' .. button.createdAs .. ' but index ' .. button.index)
   end
-  check(#t.bank.buttons == 52, 'bank has 52 buttons, got ' .. #t.bank.buttons)
+  check(#t.bank.buttons == 53, 'bank has 53 buttons, got ' .. #t.bank.buttons)
 end
 
 do -- a new table (no saved Bank state) waits for the number of players
@@ -611,6 +611,18 @@ do -- the automatic draft can be switched off before the game starts
   check(t.env.autoDraft == false, 'draft switch does nothing once the game started')
 end
 
+do -- the printing is chosen before setup and survives save/load
+  local t = setupTable(0)
+  t.env.printingAvailable = true
+  t.env.togglePrinting()
+  t.env.onLoad(t.env.onSave())
+  check(button(t.bank, 'printingButton').label == 'Printing: 2nd', 'printing restored')
+  t.env.newGame(4)
+  t.env.togglePrinting()
+  check(t.env.secondPrinting and t.world.setupCalls[1].secondPrinting, 'printing locked and passed to setup')
+  check(button(t.bank, 'printingButton').width == 0, 'printing hidden after setup')
+end
+
 do -- automatic setup can be switched off: then only the money is set up
   local t = setupTable(0)
   check(button(t.bank, 'autoSetupButton').label == 'Auto setup: ON' and button(t.bank, 'autoSetupButton').width > 0, 'auto setup switch shown, ON')
@@ -797,6 +809,8 @@ for _, playerCount in ipairs({2, 3, 4, 5}) do
     check(lines[#lines]:find('Table ready', 1, true) ~= nil, what .. 'last line says the table is ready')
     check(#world.messages == #lines, what .. 'every log line is also shown on screen')
 
+    check(bagHas(bag, env.PRIVATES.Boomtown.card) and bagHas(bag, env.PRIVATES['Little Miami'].card)
+          and countIn(bag, env.PRIVATES.Boomtown.tokens) == 2, what .. 'first printing excludes both cards and markers')
     -- unused seats
     for seat = 1, 5 do
       local unused = seat > playerCount
@@ -1356,6 +1370,27 @@ do -- setup with the automatic draft off: no draft, the log says how to draft by
   check(told, 'the log says where the hands are')
 end
 
+for players = 2, 5 do
+  for seed = 1, 20 do
+    local world, env, bag = setupWorld()
+    env.os = {}
+    math.randomseed(seed)
+    local report = env.setupTable({players, false, true})
+    local removed = ({2, 3, 2, 1})[players - 1]
+    for _, names in ipairs({{'Boomtown', table.unpack(env.BLUE)}, {'Little Miami', table.unpack(env.ORANGE)}}) do
+      local cards = {}
+      for _, name in ipairs(names) do table.insert(cards, env.PRIVATES[name].card) end
+      check(countIn(bag, cards) == removed, 'second printing group size')
+    end
+    check(#report.removed == (players == 2 and 2 or 5 - players), 'second printing corporation count')
+    local boom = env.PRIVATES.Boomtown
+    check(countIn(bag, boom.tokens) == (bagHas(bag, boom.card) and 2 or 0), 'markers follow Boomtown')
+    if players > 2 then
+      check(#world.groups[1].cards == 3 * players, 'second printing draft size')
+    end
+  end
+end
+
 do -- every private has its card text, price and income
   local _, env = draftWorld(3, IN_PLAY_3, {'White'})
   local count = 0
@@ -1366,7 +1401,7 @@ do -- every private has its card text, price and income
     local label = env.cardInfo(name)
     check(label:find(name .. ': $' .. env.PRICES[name], 1, true) == 1, name .. ' label: ' .. label)
   end
-  check(count == 10, 'ten privates priced')
+  check(count == 12, 'twelve privates priced')
   check(env.cardInfo('Big 4') == 'Big 4: $100 ($40 + $60 debt)', 'Big 4 label: ' .. env.cardInfo('Big 4'))
   check(env.cardInfo('Mail Contract') == 'Mail Contract: $80, income $0', 'Mail Contract label')
   local _, blank = env.cardInfo('Player Card 2')
