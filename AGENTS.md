@@ -141,6 +141,8 @@ The rules are the same except:
 The build uses the Steam Cloud URLs in build.py for the deck and Pork Production markers.
 
 Sharper tokens and markers: `HD_IMAGES` in build.py maps each 1024 px image in
-"JRL Mod/HD Images" to the old URLs it replaces. Fill in a URL only after JR
-uploads the file; empty URLs keep the old image. "Marker Remove IV.png" fixes
+"JRL Mod/HD Images" to the old URLs it replaces. JR uploaded all 17 to the
+Cloud Manager folder "HD Images" (2026-12-14); the build swaps 51 references.
+To find a new upload's URL, match the file's SHA-1 to its entry in Steam's
+userdata/<id>/286160/remote/CloudInfo.bson. An empty URL keeps the old image. "Marker Remove IV.png" fixes
 the old backs that said "remove VI" (the markers go in phase IV).

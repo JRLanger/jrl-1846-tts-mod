@@ -272,57 +272,57 @@ PRINTING_GUIDS = {'ae0418', 'ae0419', 'ae0420', 'ae0421'}
 # TTS Cloud Manager and put its URL here; an empty URL keeps the old image.
 # file: (new URL, [old URLs in the base save it replaces])
 HD_IMAGES = {
-    'Marker Big 4 Front.png': ('', [
+    'Marker Big 4 Front.png': ('https://steamusercontent-a.akamaihd.net/ugc/10898911640488809905/7C75E57E79A3FDEFDE29CA2D755ABAB321C76456/', [
         'http://cloud-3.steamusercontent.com/ugc/958592200489833672/1562C3F8404D3792D99660036D0D8395F6170859/',
     ]),
-    'Marker MS Front.png': ('', [
+    'Marker MS Front.png': ('https://steamusercontent-a.akamaihd.net/ugc/10190551219965871096/10A16F602D8DDEC58A5B86FDB642C6C833BA8DC8/', [
         'http://cloud-3.steamusercontent.com/ugc/958592200489842113/D663630CC1E92CBC6AA131169061AD951D3D8D77/',
     ]),
-    'Marker Meatpack Front.png': ('', [
+    'Marker Meatpack Front.png': ('https://steamusercontent-a.akamaihd.net/ugc/10113611699146758593/4AF67137256EEFAD64AF10C955D6B35F4D338F35/', [
         'http://cloud-3.steamusercontent.com/ugc/958592200489840487/C2EFF5A5C77A7B2F52DD034AF7CE7D2192A6310A/',
     ]),
-    'Marker Phase Front.png': ('', [
+    'Marker Phase Front.png': ('https://steamusercontent-a.akamaihd.net/ugc/10976370465397146132/2BD0567B1F884B1F08FDEB49BBCC04B73C3DF83B/', [
         'http://cloud-3.steamusercontent.com/ugc/958592200489855456/BCE80E598E4C2BAE98B667E14FD76A476A2E0DA3/',
     ]),
-    'Marker Remove III.png': ('', [
+    'Marker Remove III.png': ('https://steamusercontent-a.akamaihd.net/ugc/16976505064255266230/96B21F09A74858F0592295D07901A27E61FBDE4D/', [
         'http://cloud-3.steamusercontent.com/ugc/958592200489834064/7A68E92FB735D293856DF6CE25E3695F9EBC0A70/',
         'http://cloud-3.steamusercontent.com/ugc/958592200489842476/3308A4A5C74F6712E5B16B5AAFC8A1BA05826777/',
     ]),
-    'Marker Remove IV.png': ('', [
+    'Marker Remove IV.png': ('https://steamusercontent-a.akamaihd.net/ugc/10158737669142938573/97CE88560897BA3C1F839206D16E5D0A76C306DB/', [
         'http://cloud-3.steamusercontent.com/ugc/958592200489840967/49DFD296279E8515661974EAB80DB5CC3779858E/',
         'http://cloud-3.steamusercontent.com/ugc/958592200489862219/0E3E479AC7763877B78B2A028996FBEE8D38B3CC/',
     ]),
-    'Marker Round Front.png': ('', [
+    'Marker Round Front.png': ('https://steamusercontent-a.akamaihd.net/ugc/14152197249149388463/1FBBC44359193361430745A8315C3AB4EBA79AD9/', [
         'http://cloud-3.steamusercontent.com/ugc/958592200489858948/08C95F5A74CA95DEFCA0DF8518E3B43B508375A7/',
     ]),
-    'Marker Steamboat 1 Front.png': ('', [
+    'Marker Steamboat 1 Front.png': ('https://steamusercontent-a.akamaihd.net/ugc/17646869136880821093/C9E4896700D14B213C3970716909B51EDE35F88D/', [
         'http://cloud-3.steamusercontent.com/ugc/958592200489861719/75977A92ECF4FDE142A6514506A5F1A31BC41843/',
     ]),
-    'Marker Steamboat 2 Back.png': ('', [
+    'Marker Steamboat 2 Back.png': ('https://steamusercontent-a.akamaihd.net/ugc/17829839852713224246/6D78947FDA3E22124FA1FD5BABC3A6FCE93F99F2/', [
         'http://cloud-3.steamusercontent.com/ugc/958592200489863997/F164CD33A3C7F4DF891D13BDF1D406C8F6A6350A/',
     ]),
-    'Marker Steamboat 2 Front.png': ('', [
+    'Marker Steamboat 2 Front.png': ('https://steamusercontent-a.akamaihd.net/ugc/13912471913145858702/DD1EAC6DAD485663F6C370E49DA1E74E91182D8D/', [
         'http://cloud-3.steamusercontent.com/ugc/958592200489863511/0534FE42D3BEAE7260BA3CEC36185109C806A985/',
     ]),
-    'Token BO.png': ('', [
+    'Token BO.png': ('https://steamusercontent-a.akamaihd.net/ugc/15353105445838047107/31A183AD726F3D25476B3B8D0E9EC2407DDBCA19/', [
         'http://cloud-3.steamusercontent.com/ugc/958592200489866400/57EFE96AC5E25573EE331C3B96F87A21818398A9/',
     ]),
-    'Token CO.png': ('', [
+    'Token CO.png': ('https://steamusercontent-a.akamaihd.net/ugc/16237400024842357120/754EF7A9B366EAC53BD3C83C684BA7F41458A6B3/', [
         'http://cloud-3.steamusercontent.com/ugc/958592200489868409/2FB18D0EC4D50EDE4F3699AA62FC2FD58E19DFA3/',
     ]),
-    'Token ER.png': ('', [
+    'Token ER.png': ('https://steamusercontent-a.akamaihd.net/ugc/11050242819477577700/7C72FCF3419E874D361A5D5F6EECA3EAF6290EDE/', [
         'http://cloud-3.steamusercontent.com/ugc/958592200489869484/A0976932276D71B60AEAEDBF2B9F62623C6F5B9D/',
     ]),
-    'Token GT.png': ('', [
+    'Token GT.png': ('https://steamusercontent-a.akamaihd.net/ugc/13666427181804615135/5F575B4DAE7C2F257CC3A30C625E10031B759CED/', [
         'http://cloud-3.steamusercontent.com/ugc/958592200489870631/09E7FF24CDFBC98CF1D25472656EF34AB3EFCCEF/',
     ]),
-    'Token IC.png': ('', [
+    'Token IC.png': ('https://steamusercontent-a.akamaihd.net/ugc/13180860236920023686/73E69DAAB7AC3A123E6EDBDFF21CE7BB265B4E15/', [
         'http://cloud-3.steamusercontent.com/ugc/958592200489871814/6F555111F73C3330E1F370A051BFD8C49E487329/',
     ]),
-    'Token NY.png': ('', [
+    'Token NY.png': ('https://steamusercontent-a.akamaihd.net/ugc/11508158241508743398/6E86046CB37C8F94AA9458DD5E2E23D5DC8C29BE/', [
         'http://cloud-3.steamusercontent.com/ugc/958592200489872825/A1B4BDCDC4FC871E9D8ED30A8A1DE61405E80150/',
     ]),
-    'Token PR.png': ('', [
+    'Token PR.png': ('https://steamusercontent-a.akamaihd.net/ugc/17923116428509184610/CB696A9E763BDD141AA5D2969410EDCD2DFFE6E2/', [
         'http://cloud-3.steamusercontent.com/ugc/958592200489873859/C9A03846589067257E690E5900D0C99D8E533E4F/',
     ]),
 }
