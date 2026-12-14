@@ -120,6 +120,12 @@ and let JR test it live before the next.
 11. Game end (10.1, 10.3): after the bank breaks, say when the game ends,
     add the $500s set aside, and show final scores.
 12. Undo the last Bank action.
+13. Private markers follow their card (asked by JR on 2026-12-14): at the end
+    of the draft, when the privates are revealed and paid (3.23), move the
+    markers of Boomtown, Steamboat Company and Meat Packing Company
+    (`PRIVATES[name].tokens` in Global.lua) to the board of the seat that
+    bought the card. Use `travel()`. Decide with JR what to do in a draft by
+    hand (2 players, or "Draft by hand").
 
 Not worth it: route revenue, tile placement checks, forced train purchases.
 
