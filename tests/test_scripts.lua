@@ -1052,6 +1052,11 @@ local function setupWorld()
     end
   end
   world.Wait = {frames = function(fn) fn() end, time = function(fn) fn() end}
+  world.ui = {}
+  world.UI = {
+    setAttribute = function(id, key, value) world.ui[id] = world.ui[id] or {}; world.ui[id][key] = value end,
+    setValue = function(id, value) world.ui[id] = world.ui[id] or {}; world.ui[id].value = value end,
+  }
   world.getAllObjects = function()
     local list = {}
     for _, d in ipairs(world.groups) do table.insert(list, d) end
@@ -1248,6 +1253,21 @@ for _, playerCount in ipairs({2, 3, 4, 5}) do
       check(#xs == 4 and math.abs(xs[1] + xs[4] - 2 * env.DRAFT_SPOT[1]) < 0.001, what .. 'kept privates centred in their row')
     else
       check(countIn(bag, env.PLAYER_CARDS) == 5 - playerCount, what .. 'extra player cards removed')
+      -- The draft waits: the privates lie face up, nobody has a deck yet
+      check(#world.groups == 0 and world.draftStarted == nil, what .. 'the draft waits for Start draft')
+      check(env.draft.waiting == true and env.draft.active == false, what .. 'draft state is waiting')
+      check(world.ui.draftStatus.active == 'true' and world.ui.draftStart.active == 'true', what .. 'Start draft is shown')
+      check(world.ui.draftStatus.width == env.DRAFT_WAIT_WIDTH, what .. 'the panel is wide enough for two buttons')
+      local xs = {}
+      for _, name in ipairs(env.GROUP_ROW) do
+        local card = world.objects[env.PRIVATES[name].card]
+        if card ~= nil then table.insert(xs, card.position.x) end
+      end
+      check(#xs == 2 * (4 - perGroup) and math.abs(xs[1] + xs[#xs] - 2 * env.DRAFT_SPOT[1]) < 0.001, what .. 'privates in play close ranks under the map')
+      check(env.onSave() ~= '', what .. 'the wait is saved')
+      env.beginDraft()
+      check(world.ui.draftStart.active == 'false' and world.ui.draftStatus.width == env.DRAFT_RUN_WIDTH, what .. 'Start draft goes away')
+      env.beginDraft()   -- a second click does nothing
       check(#world.groups == 1, what .. 'one draft deck')
       local deckMade = world.groups[1]
       check(#deckMade.cards == 4 + 2 * (4 - perGroup) + playerCount, what .. 'draft deck size ' .. #deckMade.cards)
@@ -1688,6 +1708,30 @@ do -- movePrivateMarkers: markers go onto their card, except markers on the map
   env.movePrivateMarkers({'Tunnel Blasting Company', env.SEAT_BOARDS[1]})   -- no markers: nothing happens
   env.movePrivateMarkers({'Nothing', env.SEAT_BOARDS[1]})
   check(true, 'privates without markers are ignored')
+end
+
+do -- the draft waits after the setup: Draft by hand makes the deck; the wait survives a save
+  math.randomseed(3)
+  local world, env = setupWorld()
+  env.os = {}
+  env.setupTable({4})
+  check(env.draft.waiting and #world.groups == 0, 'waiting for Start draft')
+  local saved = env.onSave()
+  env.stopDraft()
+  check(#world.groups == 1 and world.groups[1].name == 'Private Draft', 'Draft by hand makes the deck')
+  check(world.draftStarted == nil and env.draft == nil, 'Draft by hand starts no automatic draft')
+  check(world.ui.draftStatus.active == 'false' and world.ui.draftStart.active == 'false', 'the panel closes')
+  local told = false
+  for _, line in ipairs(world.bank.lines) do if line:find('Draft by hand', 1, true) and line:find('past the table edge', 1, true) then told = true end end
+  check(told, 'Draft by hand says where the hands are')
+  env.beginDraft()
+  check(world.draftStarted == nil and #world.groups == 1, 'Start draft does nothing after Draft by hand')
+
+  local world2, env2 = setupWorld()
+  env2.onLoad(saved)
+  check(env2.draft.waiting and world2.ui.draftStart.active == 'true' and world2.ui.draftStatus.active == 'true', 'loading shows Start draft again')
+  env2.beginDraft()
+  check(world2.draftStarted == 4 and #world2.groups == 1, 'Start draft after loading starts the 4 player draft')
 end
 
 do -- setup with the automatic draft off: no draft, the log says how to draft by hand

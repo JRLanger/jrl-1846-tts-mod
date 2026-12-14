@@ -138,7 +138,7 @@ STAGGER = 0.25       -- between pieces of the same step
 ----------------------------------------------------------------------------
 
 function onSave()
-  if draft == nil or not draft.active then return '' end
+  if draft == nil or not (draft.active or draft.waiting) then return '' end
   return JSON.encode({draft = draft})
 end
 
@@ -169,6 +169,9 @@ function onLoad(savedData)
     if saved ~= nil and saved.draft ~= nil and saved.draft.active then
       draft = saved.draft
       Wait.time(resumeDraft, 1)
+    elseif saved ~= nil and saved.draft ~= nil and saved.draft.waiting then
+      draft = saved.draft
+      Wait.time(showDraftWaiting, 1)
     end
   end
 end
@@ -601,8 +604,8 @@ function nameDraftDeck()
   announce('Draft deck not formed: stack the privates and player cards by hand')
 end
 
--- 2 players: the kept privates of the group row close ranks, face up
-function layOutTwoPlayerPrivates(keptGroupPrivates)
+-- The kept privates of the group row close ranks, face up
+function closePrivateRow(keptGroupPrivates)
   local z, y = nil, nil
   for _, name in ipairs(keptGroupPrivates) do
     local card = getObjectFromGUID(PRIVATES[name].card)
@@ -633,7 +636,51 @@ function layOutTwoPlayerPrivates(keptGroupPrivates)
       end
     end
   end
+end
+
+-- 2 players: the privates stay face up; players buy them in turn
+function layOutTwoPlayerPrivates(keptGroupPrivates)
+  closePrivateRow(keptGroupPrivates)
   return 'Privates face up: players buy them in turn (two player variant)'
+end
+
+-- The automatic draft waits for a player: first everyone can look at the
+-- privates (face up under the map) and the corporations in play. The draft
+-- deck is made when someone presses Start draft or Draft by hand.
+function waitForDraftStart(keptGroupPrivates, inPlay, playerCount)
+  closePrivateRow(keptGroupPrivates)
+  draft = {active = false, waiting = true, playerCount = playerCount, inPlay = inPlay}
+  showDraftWaiting()
+  return 'Table ready: look at the privates and corporations in play, then press Start draft at the top of the screen'
+end
+
+DRAFT_WAIT_WIDTH, DRAFT_RUN_WIDTH = '790', '640'   -- the status panel, with and without Start draft
+
+function showDraftWaiting()
+  UI.setValue('draftStatusText', 'Look at the privates and corporations in play')
+  UI.setAttribute('draftStart', 'active', 'true')
+  UI.setAttribute('draftStatus', 'width', DRAFT_WAIT_WIDTH)
+  UI.setAttribute('draftStatus', 'active', 'true')
+end
+
+-- Ends the wait: the privates in play and player cards become the draft deck.
+-- Returns the seconds until the deck is formed and shuffled, or nil.
+local function endDraftWait()
+  if draft == nil or not draft.waiting then return nil end
+  local playerCount, inPlay = draft.playerCount, draft.inPlay
+  draft = nil
+  UI.setAttribute('draftStart', 'active', 'false')
+  UI.setAttribute('draftStatus', 'width', DRAFT_RUN_WIDTH)
+  announce(makeDraftDeck(inPlay, playerCount))
+  return (#inPlay + playerCount - 1) * STAGGER + MOVE_TIME + 2, playerCount
+end
+
+-- Start draft button (everyone)
+function beginDraft(player)
+  local settle, playerCount = endDraftWait()
+  if settle == nil then return end
+  UI.setValue('draftStatusText', 'Shuffling the draft deck')
+  Wait.time(function() startDraft(playerCount) end, settle)
 end
 
 ----------------------------------------------------------------------------
@@ -700,14 +747,10 @@ function setupTable(parameters)
     step(function() return '2 players: buying the last phase IV train ends the game after the next 2 ORs' end)
     step(function() return 'Table ready: buy the privates, Priority Deal player first' end)
   else
-    step(function() return makeDraftDeck(inPlay, playerCount) end)
     if autoDraft then
-      step(function()
-        -- The draft deck forms a moment after its last card lands
-        Wait.time(function() startDraft(playerCount) end, 3)
-        return 'Table ready: the private draft starts (rule 3.2)'
-      end)
+      step(function() return waitForDraftStart(keptGroup, inPlay, playerCount) end)
     else
+      step(function() return makeDraftDeck(inPlay, playerCount) end)
       step(function() return 'Table ready: draft the privates by hand (rule 3.2). ' .. HAND_DRAW_HELP end)
     end
   end
@@ -1139,6 +1182,12 @@ end
 
 -- Button for everyone: stop the automation, players finish by hand
 function stopDraft(player)
+  if draft ~= nil and draft.waiting then
+    endDraftWait()
+    UI.setAttribute('draftStatus', 'active', 'false')
+    announce('Draft by hand (rule 3.2): ' .. HAND_DRAW_HELP)
+    return
+  end
   if draft == nil or not draft.active then return end
   -- The turn's cards go back on the deck, so the draft by hand starts clean
   if draft.phase == 'pick' and #draft.dealt > 0 then

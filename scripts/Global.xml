@@ -4,8 +4,10 @@
 <Panel id="draftStatus" active="false" rectAlignment="UpperCenter" offsetXY="0 -80" width="640" height="44" color="#000000CC">
   <HorizontalLayout padding="12 8 6 6" spacing="10" childForceExpandWidth="false">
     <Text id="draftStatusText" fontSize="18" color="#FFFFFF" alignment="MiddleLeft" preferredWidth="470">Private draft</Text>
+    <Button id="draftStart" active="false" onClick="beginDraft" fontSize="14" preferredWidth="140"
+      tooltip="Shuffle the privates in play and the player cards into the draft deck, and start the automatic draft">Start draft</Button>
     <Button id="draftStop" onClick="stopDraft" fontSize="14" preferredWidth="140"
-      tooltip="Stop the automatic draft and finish it by hand">Draft by hand</Button>
+      tooltip="Draft the privates by hand instead of the automatic draft">Draft by hand</Button>
   </HorizontalLayout>
 </Panel>
 

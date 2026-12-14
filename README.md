@@ -47,7 +47,7 @@ Um New Game depois disso só zera o dinheiro e o log. Para mudar o número de jo
 
 ## Draft das privadas
 
-Com 3 a 5 jogadores, o draft (regras 3.2 a 3.23) começa sozinho quando o setup termina, se o botão "Auto draft" do The Bank estiver ON (ele aparece ao lado do "Auto setup" antes de escolher o número de jogadores; com ele OFF, o log explica como fazer o draft à mão):
+Com 3 a 5 jogadores e o botão "Auto draft" do The Bank em ON (ele aparece ao lado do "Auto setup" antes de escolher o número de jogadores; com ele OFF, o log explica como fazer o draft à mão), o setup termina com uma pausa: as privadas em jogo ficam viradas para cima numa fileira embaixo do mapa, para todos verem as privadas e as companhias da partida. No topo da tela, "Start draft" embaralha as privadas e as Player Cards no baralho do draft e começa o draft automático (regras 3.2 a 3.23); "Draft by hand" faz o baralho e deixa o draft para os jogadores. O save guarda a pausa. No draft automático:
 
 - começa o assento à direita do Priority Deal (o anterior) e segue em ordem inversa dos assentos;
 - na sua vez, jogadores + 2 cartas saem do fundo do baralho e ficam viradas para baixo numa fila logo abaixo dele, centralizada. Um painel que só o jogador da vez vê lista as cartas com o preço, a renda e o que cada privada faz (o texto da carta, para quem não conhece o jogo); ele escolhe uma, que vai virada para baixo para a frente do seu assento. As outras voltam para o topo do baralho em ordem aleatória;
