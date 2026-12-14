@@ -328,7 +328,7 @@ do -- share counting, labels pushed only on change, zones follow boards
   table.insert(t.zones[16].cards, card('ER Share'))
   t.world.timers[1]()
   check(t.env.countShares({1, 12}) == 4, 'seat 1 has 4 PR shares')
-  check(label(t.seats[1], 'sharesLabel') == '1 NY share\n4 PR shares\n', 'seat label: ' .. label(t.seats[1], 'sharesLabel'))
+  check(label(t.seats[1], 'sharesLabel') == 'Certificates 4/19\n1 NY share\n4 PR shares\n', 'seat label: ' .. label(t.seats[1], 'sharesLabel'))
   check(label(t.companies[12], 'sharesLabel') == '1 share /', 'PR board shows its own share, singular')
   check(label(t.market, 'sharesLabel') == '1 ER share\n', 'market label, singular')
   local calls = #t.seats[1].calls
@@ -377,6 +377,176 @@ do -- payouts and tooltips
   check(lastMessage(t):find('Select a company first') ~= nil, 'payout without company warns')
 end
 
+local function tick(t, times) for _ = 1, times or 1 do t.world.timers[1]() end end
+local function removeCard(zone, name)
+  for i, c in ipairs(zone.cards) do
+    if c.getName and c.getName() == name then table.remove(zone.cards, i) return end
+  end
+end
+
+-- Puts every corporation's 10 shares on its charter, like a new game
+local function sharesOnCharters(t)
+  for company = 6, 12 do
+    local name = t.env.gameEntities[company].name
+    local names = {name .. ' President Share'}
+    for _ = 1, 8 do table.insert(names, name .. ' Share') end
+    t.zones[company].cards = {deck(names)}
+  end
+end
+-- Moves n cards named cardName from one zone's deck or loose cards to another zone
+local function moveShares(t, from, to, cardName, n)
+  for _ = 1, n do
+    local moved = false
+    for _, object in ipairs(t.zones[from].cards) do
+      if object.type == 'Deck' and not moved then
+        local contents = object.getObjects()
+        for i, c in ipairs(contents) do
+          if c.name == cardName and not moved then table.remove(contents, i); moved = true end
+        end
+      end
+    end
+    if not moved then removeCard(t.zones[from], cardName) end
+    table.insert(t.zones[to].cards, card(cardName))
+  end
+end
+local function warnings(t, text)
+  local n = 0
+  for _, m in ipairs(t.world.messages) do if m:find(text, 1, true) then n = n + 1 end end
+  return n
+end
+
+do -- certificate limit chart (5.4) and the 2 player variant
+  local t = setupTable(4)
+  local env = t.env
+  check(env.certificateLimit() == 12, '4 players, 6 corporations (one removed later): before removals 7 -> top row 12')
+  env.setupRemoved({'GT'})
+  check(env.certificateLimit() == 12, '4 players, 6 corporations: 12')
+  env.setupRemoved({'ER'})
+  check(env.certificateLimit() == 10, '4 players, 5 corporations: 10')
+  env.setupRemoved({'NY'}); env.setupRemoved({'IC'})
+  check(env.certificateLimit() == 8, '4 players, 4 or fewer: 8')
+  local t3 = setupTable(3)
+  t3.env.setupRemoved({'GT'}); t3.env.setupRemoved({'ER'})
+  check(t3.env.certificateLimit() == 14 and t3.env.holdingLimit() == 6, '3 players, 5 corporations: 14 and 60%')
+  local t5 = setupTable(5)
+  check(t5.env.certificateLimit() == 11, '5 players, 7 corporations: 11')
+  local t2 = setupTable(2)
+  check(t2.env.certificateLimit() == 19 and t2.env.holdingLimit() == 7, '2 players: 19 certificates and 70%')
+  sharesOnCharters(t2)
+  for _, name in ipairs({'GT', 'ER', 'C&O'}) do t2.env.setupRemoved({name}) end
+  t2.zones[7].cards, t2.zones[8].cards, t2.zones[9].cards = {}, {}, {}
+  tick(t2, 10)
+  check(t2.env.certificateLimit() == 19, '2 players: corporations removed at setup are not closed')
+  t2.zones[12].cards = {}
+  tick(t2, 10)
+  check(t2.env.certificateLimit() == 16, '2 players: 16 once a corporation closes')
+  -- Saves from before v0.26 have no player count: the seats left in play
+  local saved = t3.env.onSave()
+  saved.gamePlayers, saved.removedEntities = nil, {4, 5}
+  local t4 = setupTable(0)
+  t4.env.onLoad(saved)
+  check(t4.env.currentPlayerCount() == 3, 'old save: player count from the seats in play')
+  local t6 = setupTable(0)
+  t6.env.onLoad(t5.env.onSave())
+  check(t6.env.currentPlayerCount() == 5, 'player count is saved')
+end
+
+do -- holding and certificate limit warnings: shown on the seat board, never blocked
+  local t = setupTable(4)
+  sharesOnCharters(t)
+  tick(t)
+  check(label(t.seats[1], 'sharesLabel') == 'Certificates 0/12\n', '4 players with 7 corporations uses the top row: ' .. label(t.seats[1], 'sharesLabel'))
+  t.env.setupRemoved({'GT'})
+  t.zones[9].cards = {}
+  tick(t)
+  check(label(t.seats[1], 'sharesLabel') == 'Certificates 0/12\n', 'empty seat shows its certificate line: ' .. label(t.seats[1], 'sharesLabel'))
+
+  -- President certificate counts one; a private counts one; shares in a deck count each
+  moveShares(t, 12, 1, 'PR President Share', 1)
+  moveShares(t, 12, 1, 'PR Share', 3)
+  table.insert(t.zones[1].cards, card('Mail Contract'))
+  table.insert(t.zones[1].cards, card('Player Card 1'))   -- not a certificate
+  tick(t)
+  check(t.env.certificateCounts[1] == 5, 'President + 3 shares + 1 private = 5 certificates, got ' .. t.env.certificateCounts[1])
+  check(label(t.seats[1], 'sharesLabel') == 'Certificates 5/12\n5 PR shares\n', 'seat label: ' .. label(t.seats[1], 'sharesLabel'))
+  check(button(t.seats[1], 'sharesLabel').font_color[1] == 0, 'black while within the limits')
+  local position = button(t.seats[1], 'sharesLabel').position
+  check(button(t.seats[1], 'sharesLabel').alignment == 4, 'lines right-aligned')
+  check(math.abs(position[1] + #'Certificates 5/12' * t.seats[1].env.CHAR_WIDTH / 2 - t.seats[1].env.RIGHT_EDGE) < 1e-9, 'the longest line ends at the right edge')
+
+  -- 60%: warn once, mark the line, the label turns red
+  moveShares(t, 12, 1, 'PR Share', 1)
+  tick(t)
+  check(warnings(t, 'holds') == 0, '60% is allowed')
+  moveShares(t, 12, 1, 'PR Share', 1)
+  tick(t)
+  check(warnings(t, 'Seat 1 holds 70% of PR; the limit is 60% (rule 5.36)') == 1, 'warns at 70%')
+  check(label(t.seats[1], 'sharesLabel'):find('7 PR shares >60%', 1, true) ~= nil, 'the share line says over 60%')
+  check(button(t.seats[1], 'sharesLabel').font_color[1] == 170/255, 'label red when over a limit')
+  tick(t, 3)
+  check(warnings(t, 'holds 70% of PR') == 1, 'warns only once')
+  check(t.env.shareCounts[1][12] == 7, 'nothing is blocked: the shares stay')
+  moveShares(t, 1, 16, 'PR Share', 1)
+  tick(t)
+  check(button(t.seats[1], 'sharesLabel').font_color[1] == 0, 'back to black under the limit')
+  moveShares(t, 16, 1, 'PR Share', 1)
+  tick(t)
+  check(warnings(t, 'holds 70% of PR') == 2, 'warns again after going back under and over')
+  moveShares(t, 1, 12, 'PR Share', 2)
+
+  -- Certificates over the limit
+  for _, name in ipairs({'B&O', 'C&O', 'ER', 'IC', 'NY'}) do moveShares(t, ({['B&O'] = 6, ['C&O'] = 7, ER = 8, IC = 10, NY = 11})[name], 1, name .. ' Share', 1) end
+  tick(t)
+  check(t.env.certificateCounts[1] == 10 and warnings(t, 'certificates') == 0, '10 of 12: no warning')
+  moveShares(t, 6, 1, 'B&O Share', 3)
+  tick(t)
+  check(warnings(t, 'Seat 1 holds 13 certificates; the limit is 12 (rule 5.4)') == 1, 'warns over the certificate limit')
+  check(label(t.seats[1], 'sharesLabel'):find('Certificates 13/12', 1, true) == 1, 'the board shows 13/12')
+  tick(t, 3)
+  check(warnings(t, 'certificates; the limit') == 1, 'the certificate warning comes once')
+
+  -- Privates held by a corporation do not count for its president (5.42)
+  table.insert(t.zones[12].cards, card('Boomtown'))
+  tick(t)
+  check(t.env.certificateCounts[1] == 13, 'a private on a charter is not a player certificate')
+
+  -- A corporation closes: its shares leave the table and the limit drops (8.2)
+  t.zones[8].cards = {}
+  removeCard(t.zones[1], 'ER Share')
+  tick(t, t.env.CLOSED_STABLE_TICKS - 1)
+  check(label(t.seats[1], 'sharesLabel'):find('/12', 1, true) ~= nil, 'a corporation with no shares for a moment is not closed yet')
+  tick(t)
+  check(label(t.seats[1], 'sharesLabel'):find('/10', 1, true) ~= nil, 'after a while it counts as closed: 4 players, 5 corporations = 10')
+end
+
+do -- limits: no warning after a load, during the draft, or before the game
+  local t = setupTable(4)
+  sharesOnCharters(t)
+  moveShares(t, 12, 1, 'PR President Share', 1)
+  moveShares(t, 12, 1, 'PR Share', 6)
+  local t2 = setupTable(0)
+  for company = 6, 12 do t2.zones[company].cards = t.zones[company].cards end
+  t2.zones[1].cards = t.zones[1].cards
+  t2.env.onLoad(t.env.onSave())
+  tick(t2)
+  check(warnings(t2, 'holds') == 0, 'a loaded game over a limit shows it but does not warn')
+  check(button(t2.seats[1], 'sharesLabel').font_color[1] == 170/255, 'the loaded seat is red')
+
+  local t3 = setupTable(4)
+  sharesOnCharters(t3)
+  tick(t3)
+  t3.env.setDraftRunning({true})
+  moveShares(t3, 12, 1, 'PR President Share', 1)
+  moveShares(t3, 12, 1, 'PR Share', 6)
+  tick(t3)
+  check(warnings(t3, 'holds') == 0, 'no warning during the draft')
+
+  local t4 = setupTable(0)
+  table.insert(t4.zones[1].cards, card('PR Share'))
+  tick(t4)
+  check(label(t4.seats[1], 'sharesLabel') == '1 PR share\n', 'before the game: no certificate line')
+end
+
 do -- independent railroads split 50/50 with their owner
   local t = setupTable()
   table.insert(t.zones[3].cards, deck({'Steamboat Company', 'Big 4'})) -- seat 3 owns Big 4
@@ -416,12 +586,6 @@ do -- independent railroads split 50/50 with their owner
   check(lastMessage(t):find('Nobody owns MS') ~= nil, 'unowned independent warns: ' .. lastMessage(t))
 end
 
-local function tick(t, times) for _ = 1, times or 1 do t.world.timers[1]() end end
-local function removeCard(zone, name)
-  for i, c in ipairs(zone.cards) do
-    if c.getName and c.getName() == name then table.remove(zone.cards, i) return end
-  end
-end
 
 do -- starting treasury, purchase by a corporation and phase III
   local t = setupTable()
@@ -1562,6 +1726,17 @@ do -- every private has its card text, price and income
   for name in pairs(t.env.PRIVATE_INCOME) do
     check(env.PRIVATE_INFO[name] ~= nil, name .. ': the Bank pays only real privates')
   end
+end
+
+do -- the Bank knows every private card (certificates) that Global.lua prices
+  local _, genv = draftWorld(3, IN_PLAY_3, {'White'})
+  local t = setupTable(0)
+  local n = 0
+  for name in pairs(genv.PRICES) do
+    n = n + 1
+    check(t.env.PRIVATE_CARDS[name] == true, name .. ' counts as a certificate')
+  end
+  for name in pairs(t.env.PRIVATE_CARDS) do check(genv.PRICES[name] ~= nil, name .. ' is a real private') end
 end
 
 do -- Draft by hand in the middle of a turn: the dealt cards go back on the deck

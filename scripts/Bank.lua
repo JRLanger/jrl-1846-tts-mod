@@ -11,10 +11,9 @@
 --   6. Money transfers
 --   7. Dividends (7b independents, 7c private income)
 --   8. Game log
---   9. Zones and share counting
+--   9. Zones and share counting (9b holding and certificate limits)
 --  10. New game
 --
--- TODO Add certificate limits to Player boards
 -- TODO Add scripted Train Limits
 -- TODO Cancel selection process if anything else is clicked
 -- TODO Highlight (maybe a blinking effect with color and timers) the selected To/From/PayoutCompany or Entity and cancel the selection after a timer
@@ -299,6 +298,7 @@ function onSave()
     independents = independentsForSave(),
     phaseIII = phaseIII,
     incomePaid = incomePaid,
+    gamePlayers = gamePlayers,
     gameStarted = gameStarted,
     autoSetup = autoSetup,
     autoDraft = autoDraft,
@@ -324,6 +324,7 @@ function onLoad(saved_data)
     loadIndependents(loaded_data.independents)
     phaseIII = loaded_data.phaseIII == true
     incomePaid = loaded_data.incomePaid == true
+    gamePlayers = loaded_data.gamePlayers
     gameStarted = loaded_data.gameStarted ~= false  -- saves before v0.21 had a game going
     autoSetup = loaded_data.autoSetup ~= false
     autoDraft = loaded_data.autoDraft ~= false
@@ -1114,17 +1115,23 @@ local function forEachCardName(holder, fn)
 end
 
 -- Counts the shares of every company in the zone of one holder.
--- Also returns the set of card names found, to locate private cards.
+-- Also returns the set of card names found, to locate private cards, and the
+-- number of certificates (rule 5.41: a share, a President certificate or a
+-- private company counts one).
 function scanZone(holder)
-  local counts, names = {}, {}
+  local counts, names, certificates = {}, {}, 0
   for company = FIRST_COMPANY, LAST_COMPANY do counts[company] = 0 end
   forEachCardName(holder, function(cardName)
     names[cardName] = true
+    local isShare = false
     for company = FIRST_COMPANY, LAST_COMPANY do
-      counts[company] = counts[company] + shareOfCard(cardName, company)
+      local share = shareOfCard(cardName, company)
+      counts[company] = counts[company] + share
+      if share > 0 then isShare = true end
     end
+    if isShare or PRIVATE_CARDS[cardName] then certificates = certificates + 1 end
   end)
-  return counts, names
+  return counts, names, certificates
 end
 
 -- The seat or corporation that holds the private card of an independent railroad, or nil
@@ -1161,10 +1168,11 @@ local function shareList(holder)
   return list
 end
 
--- Sends the share list to a board, only if it changed
+-- Sends the share list to a board, only if it changed. A seat's list also
+-- carries its certificate line (list.header) and list.over when over a limit.
 local function pushShares(holder, list)
-  local key = ''
-  for _, item in ipairs(list) do key = key .. item.count .. item.name .. ';' end
+  local key = (list.header or '') .. (list.over and '!' or '') .. (list.holding or '') .. ';'
+  for _, item in ipairs(list) do key = key .. item.count .. item.name .. (item.over and '!' or '') .. ';' end
   if lastSharesPushed[holder] == key then return end
   local board = getObjectFromGUID(gameEntities[holder].board)
   if board ~= nil then
@@ -1177,9 +1185,11 @@ end
 -- and updates the labels on the boards that changed
 function updateShareCounts()
   local owners, markerHolders = {}, {}
+  local lists = {}
   for _, holder in ipairs(shareHolders()) do
-    local counts, names = scanZone(holder)
+    local counts, names, certificates = scanZone(holder)
     shareCounts[holder] = counts
+    certificateCounts[holder] = certificates
     zoneCardNames[holder] = names
     for independent, cardName in pairs(INDEPENDENT_CARDS) do
       if names[cardName] and holder ~= STOCK_MARKET and owners[independent] == nil then
@@ -1191,10 +1201,130 @@ function updateShareCounts()
         markerHolders[cardName] = holder
       end
     end
-    pushShares(holder, shareList(holder))
+    lists[holder] = shareList(holder)
   end
   privateOwners = owners
   markerCardHolders = markerHolders
+  checkLimits(lists)
+  for _, holder in ipairs(shareHolders()) do pushShares(holder, lists[holder]) end
+end
+
+----------------------------------------------------------------------------
+-- 9b. Holding and certificate limits (rules 5.36, 5.4; 2 player variant)
+--
+-- The Bank only warns, it never blocks: each seat board shows its
+-- certificates and the limit, in red when over a limit, and a message goes
+-- out when a seat goes over. A corporation counts as closed (8.2) once none
+-- of its shares is on a seat, a charter or the stock market for a while.
+----------------------------------------------------------------------------
+
+-- Every private card counts one certificate for a player (5.41). Privates
+-- held by corporations are on charters, so they never count (5.42).
+PRIVATE_CARDS = {['Big 4'] = true, ['Michigan Southern'] = true, ['Mail Contract'] = true}
+for name in pairs(PRIVATE_INCOME) do PRIVATE_CARDS[name] = true end
+
+-- Certificate limit chart (5.4): CERTIFICATE_LIMITS[players][corporations]
+CERTIFICATE_LIMITS = {
+  [3] = {[4] = 11, [5] = 14},
+  [4] = {[4] = 8, [5] = 10, [6] = 12},
+  [5] = {[4] = 6, [5] = 8, [6] = 10, [7] = 11},
+}
+-- Two player variant (Lehmann): 70% and 19 certificates, 16 once a corporation closes
+TWO_PLAYER_LIMIT, TWO_PLAYER_LIMIT_AFTER_CLOSE = 19, 16
+HOLDING_LIMIT, TWO_PLAYER_HOLDING_LIMIT = 6, 7   -- in shares of 10%
+CLOSED_STABLE_TICKS = 6    -- refreshes with no shares before a corporation counts as closed
+
+certificateCounts = {}     -- certificateCounts[holder] = certificates on its board
+gamePlayers = nil          -- number of players, set by newGame and saved
+local noSharesTicks = {}   -- noSharesTicks[company] = refreshes in a row with no shares found
+local limitState = nil     -- limitState[seat] = {certificates = bool, [company] = bool}: over a limit
+
+-- Players in the game: from newGame, or the seats not removed (old saves)
+function currentPlayerCount()
+  if gamePlayers ~= nil then return gamePlayers end
+  local count = 0
+  for seat = FIRST_SEAT, LAST_SEAT do
+    if not removedEntities[seat] then count = count + 1 end
+  end
+  return count
+end
+
+-- Corporations removed at setup, and those closed since
+function corporationsOut()
+  local removed, closed = 0, 0
+  for company = FIRST_COMPANY, LAST_COMPANY do
+    if removedEntities[company] then
+      removed = removed + 1
+    elseif (noSharesTicks[company] or 0) >= CLOSED_STABLE_TICKS then
+      closed = closed + 1
+    end
+  end
+  return removed, closed
+end
+
+function certificateLimit()
+  local players = currentPlayerCount()
+  local removed, closed = corporationsOut()
+  if players <= 2 then
+    return closed > 0 and TWO_PLAYER_LIMIT_AFTER_CLOSE or TWO_PLAYER_LIMIT
+  end
+  local chart = CERTIFICATE_LIMITS[math.min(players, 5)]
+  local corporations = LAST_COMPANY - FIRST_COMPANY + 1 - removed - closed
+  local most = 4
+  for row in pairs(chart) do most = math.max(most, row) end
+  return chart[math.max(4, math.min(corporations, most))]
+end
+
+function holdingLimit()
+  return currentPlayerCount() <= 2 and TWO_PLAYER_HOLDING_LIMIT or HOLDING_LIMIT
+end
+
+-- Adds the certificate line and the over-limit marks to the seats' share
+-- lists, and warns when a seat goes over a limit
+function checkLimits(lists)
+  if not gameStarted then
+    limitState = nil
+    return
+  end
+  for company = FIRST_COMPANY, LAST_COMPANY do
+    local total = 0
+    for _, holder in ipairs(shareHolders()) do total = total + shareCounts[holder][company] end
+    noSharesTicks[company] = total == 0 and (noSharesTicks[company] or 0) + 1 or 0
+  end
+  local limit, holding = certificateLimit(), holdingLimit()
+  local first = limitState == nil   -- after a load: show, but do not warn
+  limitState = limitState or {}
+  for seat = FIRST_SEAT, LAST_SEAT do
+    local list = lists[seat]
+    local certificates = certificateCounts[seat]
+    local state = limitState[seat] or {}
+    limitState[seat] = state
+    list.header = 'Certificates ' .. certificates .. '/' .. limit
+    list.holding = holding * 10
+    local over = certificates > limit
+    list.over = over
+    if over and not state.certificates and not first and not draftRunning then
+      warn(gameEntities[seat].name .. ' holds ' .. certificates .. ' certificates; the limit is ' .. limit .. ' (rule 5.4)')
+    end
+    state.certificates = over
+    for _, item in ipairs(list) do
+      local company = nil
+      for entity = FIRST_COMPANY, LAST_COMPANY do
+        if gameEntities[entity].name == item.name then company = entity end
+      end
+      local tooMany = item.count > holding
+      item.over = tooMany
+      if tooMany then list.over = true end
+      if tooMany and not state[company] and not first and not draftRunning then
+        warn(gameEntities[seat].name .. ' holds ' .. item.count * 10 .. '% of ' .. item.name ..
+          '; the limit is ' .. holding * 10 .. '% (rule 5.36)')
+      end
+      state[company] = tooMany
+    end
+    for company = FIRST_COMPANY, LAST_COMPANY do
+      if (shareCounts[seat][company] or 0) <= holding then state[company] = false end
+    end
+  end
 end
 
 ----------------------------------------------------------------------------
@@ -1333,6 +1463,7 @@ function newGame(playerCount)
   broadcastToAll('Starting new ' .. playerCount .. ' players game')
   local firstGame = not gameStarted
   gameStarted = true
+  gamePlayers = playerCount
   showGameButtons()
   showNewGameConfirmation(false)
   gameLog = {}

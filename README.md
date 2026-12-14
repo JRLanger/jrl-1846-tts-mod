@@ -76,6 +76,16 @@ No começo de cada rodada de operações, aperte "PRIVATE INCOME" no The Bank (r
 - Um segundo clique antes de alguma ferrovia pagar dividendos pede confirmação (o botão fica vermelho, "PAY INCOME AGAIN?"), para um clique duplo não pagar duas vezes.
 - Depois da fase III as privadas saem do jogo e o botão só avisa. Durante o draft o botão não paga.
 
+## Limites de ações e de certificados
+
+O tabuleiro de cada assento mostra, acima das ações, a linha "Certificates 9/12", alinhada à direita sob o dinheiro: os certificados do jogador e o limite (regras 5.36 e 5.4). O Bank só avisa; ele não bloqueia nada.
+
+- Cada ação conta um certificado, o certificado de presidente também conta um, e cada privada no tabuleiro do jogador conta um. Uma privada na carta de uma companhia não conta (5.42).
+- O limite vem da tabela 5.4, pelo número de jogadores e de companhias em jogo. Com 2 jogadores vale a variante do Lehmann: 19 certificados (16 depois que uma companhia fecha) e 70% por companhia; com 3 a 5, 60%.
+- Uma companhia conta como fechada (8.2) quando nenhuma ação dela aparece em assento, carta de companhia ou bolsa por uns 3 segundos.
+- Acima de um limite, o texto do tabuleiro fica vermelho, a linha da companhia ganha ">60%" (">70%" com 2 jogadores) e o Bank avisa todos uma vez. Ele avisa de novo se o jogador voltar ao limite e passar outra vez.
+- Ao carregar um save o tabuleiro mostra o estado, sem aviso. Durante o draft não há aviso.
+
 ## Versões
 
 A versão muda só quando um lote vai para o Workshop. Entre uploads, os builds usam a próxima versão e sobrescrevem a pasta `Save Games/<versão> - Em desenvolvimento`.
@@ -92,7 +102,7 @@ Cada upload ganha uma tag no git (`v0.18`, `v0.22`…), para que qualquer versã
 
 ## Ideias futuras
 
-- Limites de ações e de certificados aplicados pelo Bank: hoje o código não confere nada. Regra normal: até 60% de uma companhia por jogador; certificados por número de jogadores (tabela no mapa). Variante de 2 jogadores: 70% e 19 certificados (16 depois que uma companhia fecha).
+- Bloquear (não só avisar) compras acima dos limites de ações e de certificados.
 
 ## Testes
 

@@ -18,15 +18,35 @@ end
 
 -- Called by The Bank when the shares on this board change.
 -- list is {{name = 'PR', count = 3}, ...}, only companies with shares.
+-- list.header is the certificate line ('Certificates 9/12'); list.over is
+-- true when the seat is over a limit, item.over marks a share line over the
+-- holding limit and list.holding is that limit in percent (60 or 70).
+-- Lines stay short: a share card often lies at the top right of the board.
+OVER_RED = {170/255, 0, 0}
+BLACK = {0, 0, 0}
+-- TTS centres a label's text on its position, whatever the alignment. The
+-- lines are right-aligned, and the label moves left by half its width, so
+-- every line ends at RIGHT_EDGE: under the right edge of the money ('$240').
+-- Measured in TTS: a character of this label is about CHAR_WIDTH wide.
+RIGHT_EDGE = 1.33
+CHAR_WIDTH = 0.049
+
 function setShares(list)
-  local label = ''
+  local lines = {}
+  if list.header ~= nil then table.insert(lines, list.header) end
   for _, item in ipairs(list) do
-    label = label .. shareText(item.count, item.name) .. '\n'
+    table.insert(lines, shareText(item.count, item.name) .. (item.over and (' >' .. (list.holding or 60) .. '%') or ''))
   end
-  if #list > 0 then
-    buttonParameters.sharesLabel.position = {1.15, 0.1, -0.60 + 0.05 * #list}
+  local label, longest = '', 0
+  for _, line in ipairs(lines) do
+    label = label .. line .. '\n'
+    longest = math.max(longest, #line)
+  end
+  if #lines > 0 then
+    buttonParameters.sharesLabel.position = {RIGHT_EDGE - longest * CHAR_WIDTH / 2, 0.1, -0.60 + 0.05 * #lines}
   end
   buttonParameters.sharesLabel.label = label
+  buttonParameters.sharesLabel.font_color = list.over and OVER_RED or BLACK
   self.editButton(buttonParameters.sharesLabel)
 end
 
@@ -57,6 +77,6 @@ end
 buttonParameters = {
   seatLabel = {index=0, label='Seat {{N}}', click_function='noFunction', function_owner=self, position={-0.45, 0.1, -0.8}, width=0, height=0, font_size=200, color={1, 1, 1}, font_color={32/255, 32/255, 32/255}, scale={0.5,0.5,0.5}},
   moneyLabel = {index=1, label='$', click_function='noFunction', function_owner=self, position={1.15, 0.1, -0.8}, width=0, height=0, font_size=200, color={1, 1, 1}, font_color={32/255, 32/255, 32/255}, scale={0.5,0.5,0.5}},
-  sharesLabel = {index=2, label='', click_function='noFunction', function_owner=self, position={1.15, 0.1, -0.25}, width=0, height=0, alignment=2, font_size=100, color={1, 1, 1}, font_color={0/255, 0/255, 0/255}, scale={0.5,0.5,0.5}},
+  sharesLabel = {index=2, label='', click_function='noFunction', function_owner=self, position={1.15, 0.1, -0.25}, width=0, height=0, alignment=4, font_size=100, color={1, 1, 1}, font_color={0/255, 0/255, 0/255}, scale={0.5,0.5,0.5}},
 }
 

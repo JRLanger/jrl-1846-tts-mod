@@ -99,10 +99,10 @@ and let JR test it live before the next.
    private's income to the holder of its card (seat or charter zone) (6.1A).
    `PRIVATE_INCOME` in Bank.lua must match `PRIVATE_INFO` (a test checks).
    A second click before any payout asks to confirm; nothing after phase III.
-3. Holding and certificate limit warnings (5.36, 5.4): warn, don't block.
-   60% per corporation; certificate limit by players and corporations in
-   play (chart in 5.4); privates count, privates held by corporations don't.
-   The share counts already exist (`updateShareCounts`).
+3. Done (v0.26): holding and certificate limit warnings (Bank section 9b).
+   Seat boards show "Certificates n/limit" (right-aligned at x 1.33, measured live), red when over; a warning goes
+   out once per crossing. A corporation with no shares on any board for
+   `CLOSED_STABLE_TICKS` counts as closed. 2 players: 70%, 19 (16).
 4. President change warning (5.24, 5.37): a player holds more shares than
    the president.
 5. Stock price reader: read each corporation's price token on the price track
