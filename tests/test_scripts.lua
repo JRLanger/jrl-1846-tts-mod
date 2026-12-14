@@ -496,6 +496,50 @@ do -- starting treasury, purchase by a corporation and phase III
   check(label(t.privates[13], 'statusLabel') == '', 'new game clears the board status')
 end
 
+do -- the markers of Boomtown, Steamboat and Meat Packing follow their card (Global moves them)
+  local function markerCalls(t)
+    local list = {}
+    for _, c in ipairs(t.world.setupCalls) do
+      if c.name == 'movePrivateMarkers' then table.insert(list, c.playerCount .. '>' .. c.autoDraft) end
+    end
+    return list
+  end
+  local t = setupTable(3)
+  table.insert(t.zones[2].cards, card('Steamboat Company'))
+  tick(t) -- first refresh only records where the cards are
+  tick(t, 3)
+  check(#markerCalls(t) == 0, 'a card already on a board when the game loads does not move its markers')
+
+  table.insert(t.zones[1].cards, card('Boomtown'))
+  tick(t)
+  check(#markerCalls(t) == 0, 'markers wait until the card stays on the board')
+  tick(t)
+  check(#markerCalls(t) == 1 and markerCalls(t)[1] == 'Boomtown>dbf0d5', 'Boomtown markers go to seat 1: ' .. table.concat(markerCalls(t), ' '))
+  tick(t, 3)
+  check(#markerCalls(t) == 1, 'markers move once per new owner')
+
+  removeCard(t.zones[1], 'Boomtown'); tick(t)
+  table.insert(t.zones[12].cards, card('Boomtown')); tick(t, 2)
+  check(markerCalls(t)[2] == 'Boomtown>8da37d', 'markers follow a card sold to PR')
+
+  local held = card('Meat Packing Company'); held.held_by_color = 'Red'
+  table.insert(t.zones[3].cards, held)
+  table.insert(t.zones[16].cards, card('Meat Packing Company'))
+  tick(t, 3)
+  check(#markerCalls(t) == 2, 'a card held over a board or on the stock market moves no markers')
+  removeCard(t.zones[12], 'Boomtown'); tick(t, 3)
+  check(#markerCalls(t) == 2, 'a card taken off a board moves no markers')
+
+  t.env.setDraftRunning({true})
+  table.insert(t.zones[3].cards, card('Tunnel Blasting Company'))
+  t.zones[3].cards = {card('Meat Packing Company')}
+  tick(t, 3)
+  check(#markerCalls(t) == 2, 'no markers move during the draft')
+  t.env.setDraftRunning({false})
+  tick(t, 2)
+  check(markerCalls(t)[3] == 'Meat Packing Company>78805b', 'after the draft reveal the markers go to the buyer')
+end
+
 do -- private income at the start of each operating round (rules 4.2A, 6.1A)
   local t = setupTable(3)
   tick(t)
@@ -1453,6 +1497,33 @@ do -- a seat board put away is unlocked before it goes into the bag
   env.setupTable({3})
   check(bagHas(bag, env.SEAT_BOARDS[5]) and board5.locked == false, 'seat 5 board in the bag, unlocked')
   check(world.objects[env.SEAT_BOARDS[1]].locked == true, 'boards in play stay locked')
+end
+
+do -- movePrivateMarkers: markers go onto their card, except markers on the map
+  local world, env = setupWorld()
+  local boomtown = env.PRIVATES['Boomtown']
+  local cardPiece = world.objects[boomtown.card]
+  cardPiece.position = vec(-12, 1.8, -27)   -- on seat 1's board
+  local m1, m2 = world.objects[boomtown.tokens[1]], world.objects[boomtown.tokens[2]]
+  m1.position = vec(5, 1, -16.4)            -- under the map, where the setup put it
+  m2.position = vec(-5, 1.2, 10)            -- on the map: a player placed it
+  env.movePrivateMarkers({'Boomtown', env.SEAT_BOARDS[1]})
+  check(math.abs(m1.position.x - (-12 - 0.7)) < 0.01 and math.abs(m1.position.z - (-27 - 0.45)) < 0.01, 'marker goes onto its card')
+  check(math.abs(m1.position.y - (1.8 + env.MARKER_LIFT)) < 0.01 and m1.locked ~= true, 'marker drops onto the card, unlocked')
+  check(m1.maxY >= env.CRUISE_Y, 'marker crosses the table above everything')
+  check(m2.position.x == -5 and m2.position.z == 10, 'a marker on the map stays there')
+
+  -- The card inside a deck: the markers go to the board
+  world.objects[boomtown.card] = nil
+  m2.position = vec(30, 1, -16.4)
+  local board = world.objects[env.SEAT_BOARDS[2]]
+  board.position = vec(0, 1.7, -27.57)
+  env.movePrivateMarkers({'Boomtown', env.SEAT_BOARDS[2]})
+  check(math.abs(m2.position.x - 0.7) < 0.01 and math.abs(m2.position.z - (-27.57 - 0.45)) < 0.01, 'card in a deck: markers go to the board')
+
+  env.movePrivateMarkers({'Tunnel Blasting Company', env.SEAT_BOARDS[1]})   -- no markers: nothing happens
+  env.movePrivateMarkers({'Nothing', env.SEAT_BOARDS[1]})
+  check(true, 'privates without markers are ignored')
 end
 
 do -- setup with the automatic draft off: no draft, the log says how to draft by hand

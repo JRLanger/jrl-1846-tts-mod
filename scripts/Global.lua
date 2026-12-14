@@ -300,6 +300,37 @@ function placeIndependentToken(parameters)
   end
 end
 
+-- The map, in table coordinates (layout.py): markers on it stay where they are
+MAP_AREA = {x0 = -21.48, x1 = 16.82, z0 = -9.97, z1 = 23.07}
+-- Where a private's markers go, from the centre of its card (a card lies
+-- sideways, 3.06 x 2.14): side by side on its lower half
+MARKER_OFFSETS = {{-0.7, -0.45}, {0.7, -0.45}}
+MARKER_LIFT = 0.3   -- markers drop onto the card from this height above it
+
+function onMap(position)
+  return position.x >= MAP_AREA.x0 and position.x <= MAP_AREA.x1
+    and position.z >= MAP_AREA.z0 and position.z <= MAP_AREA.z1
+end
+
+-- The Bank calls this when a private's card stays on a new player board or
+-- charter. Its markers go onto the card, except markers on the map: a player
+-- already placed those. parameters: private name, GUID of the board (used if
+-- the card is inside a deck and cannot be found).
+function movePrivateMarkers(parameters)
+  local private = PRIVATES[parameters[1]]
+  if private == nil or private.tokens == nil then return end
+  local anchor = getObjectFromGUID(private.card) or getObjectFromGUID(parameters[2] or '')
+  if anchor == nil then return end
+  local a = anchor.getPosition()
+  for i, guid in ipairs(private.tokens) do
+    local token = getObjectFromGUID(guid)
+    local offset = MARKER_OFFSETS[i] or MARKER_OFFSETS[1]
+    if token ~= nil and not onMap(token.getPosition()) then
+      travel(token, a.x + offset[1], a.y + MARKER_LIFT, a.z + offset[2])
+    end
+  end
+end
+
 -- x of a seat when playerCount seats share the table edge evenly
 function seatX(seat, playerCount)
   local pitch = TABLE_LENGTH / playerCount

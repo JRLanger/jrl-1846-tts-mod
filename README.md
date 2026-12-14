@@ -62,6 +62,10 @@ Com 2 jogadores a compra das privadas continua à mão.
 
 As mãos dos jogadores ficam logo depois da beira da mesa, atrás do tabuleiro de cada assento, embaixo do nome do jogador. Em 2018 elas eram zonas minúsculas escondidas, e nenhuma carta entrava numa mão. No draft à mão, o jogador da vez passa o mouse no baralho "Private Draft" e aperta o número de cartas a tirar: elas vão direto para a mão dele.
 
+## Marcadores das privadas
+
+Boomtown, Steamboat Company e Meat Packing Company têm marcadores. Quando a carta de uma delas fica no tabuleiro de um jogador ou na carta de uma companhia, os marcadores vão para cima da carta. Isso vale na revelação do draft, no draft à mão e quando a privada é vendida a uma companhia. Um marcador que já está no mapa não sai do lugar: um jogador já o colocou. Durante o draft automático nada se move; os marcadores seguem as cartas depois da revelação.
+
 ## Renda das privadas
 
 No começo de cada rodada de operações, aperte "PRIVATE INCOME" no The Bank (regras 4.2A e 6.1A). O Bank paga a renda de cada privada a quem tem a carta: o jogador (carta no tabuleiro do assento) ou a companhia (carta na carta da companhia). Passe o mouse no botão para ver quem vai receber quanto antes de apertar.

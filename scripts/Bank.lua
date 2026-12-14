@@ -37,6 +37,9 @@ STOCK_MARKET = 16
 INDEPENDENT_CARDS = {[13] = 'Big 4', [14] = 'Michigan Southern'}
 -- Starting treasury, given by the bank when a player gets the card (rule 3.23)
 START_TREASURY = {[13] = 40, [14] = 60}
+-- Privates with markers. When the card lands on a player board or a corporation
+-- charter, Global.lua moves its markers there too (unless they are on the map).
+MARKER_PRIVATES = {'Boomtown', 'Steamboat Company', 'Meat Packing Company'}
 -- Refreshes a card must stay on a board before it counts as moved there
 OWNER_STABLE_TICKS = 2
 
@@ -286,6 +289,7 @@ lastSharesPushed = {}  -- last share label sent to each board, to skip unchanged
 lastTooltips = {}      -- last payout tooltips, to skip unchanged updates
 privateOwners = {}     -- privateOwners[independent] = seat or company holding its card
 zoneCardNames = {}     -- zoneCardNames[holder][card name] = true, from the last refresh
+markerCardHolders = {} -- markerCardHolders[private name] = seat or company holding a MARKER_PRIVATES card
 gameLog = {}
 
 function onSave()
@@ -346,7 +350,10 @@ end
 function refresh()
   for _, holder in ipairs(shareHolders()) do syncZone(holder) end
   updateShareCounts()
-  if gameStarted and not draftRunning then checkIndependents() end
+  if gameStarted and not draftRunning then
+    checkIndependents()
+    checkPrivateMarkers()
+  end
   payoutTooltipUpdate()
   privateIncomeTooltipUpdate()
 end
@@ -715,6 +722,7 @@ function loadIndependents(list)
     independents[item.entity] = {funded = item.funded == true, status = item.status or 'open', boughtBy = item.boughtBy}
   end
   ownerTracking = {known = false, seen = {}, stable = {}, confirmed = {}}
+  markerTracking = {known = false, seen = {}, stable = {}, confirmed = {}}
 end
 
 -- Runs after every share count. The first run only records where the cards are.
@@ -748,6 +756,32 @@ function checkIndependents()
       independentMoved(independent, owner)
     end
   end
+end
+
+-- Same for the privates with markers: when a card stays on a new player board
+-- or charter (bought in the draft, by hand or by a corporation), its markers
+-- follow it. The first run only records where the cards are.
+markerTracking = {known = false, seen = {}, stable = {}, confirmed = {}}
+
+function checkPrivateMarkers()
+  local t = markerTracking
+  for _, name in ipairs(MARKER_PRIVATES) do
+    local holder = markerCardHolders[name]
+    if not t.known then
+      t.confirmed[name], t.seen[name], t.stable[name] = holder, holder, OWNER_STABLE_TICKS
+    else
+      if holder == t.seen[name] then
+        t.stable[name] = t.stable[name] + 1
+      else
+        t.seen[name], t.stable[name] = holder, 1
+      end
+      if t.stable[name] == OWNER_STABLE_TICKS and holder ~= t.confirmed[name] then
+        t.confirmed[name] = holder
+        if holder ~= nil then Global.call('movePrivateMarkers', {name, gameEntities[holder].board}) end
+      end
+    end
+  end
+  t.known = true
 end
 
 function independentMoved(independent, owner)
@@ -1142,7 +1176,7 @@ end
 -- Recounts all shares, finds the owners of the independent railroads
 -- and updates the labels on the boards that changed
 function updateShareCounts()
-  local owners = {}
+  local owners, markerHolders = {}, {}
   for _, holder in ipairs(shareHolders()) do
     local counts, names = scanZone(holder)
     shareCounts[holder] = counts
@@ -1152,9 +1186,15 @@ function updateShareCounts()
         owners[independent] = holder
       end
     end
+    for _, cardName in ipairs(MARKER_PRIVATES) do
+      if names[cardName] and holder ~= STOCK_MARKET and markerHolders[cardName] == nil then
+        markerHolders[cardName] = holder
+      end
+    end
     pushShares(holder, shareList(holder))
   end
   privateOwners = owners
+  markerCardHolders = markerHolders
 end
 
 ----------------------------------------------------------------------------
