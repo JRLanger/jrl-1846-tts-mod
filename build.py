@@ -328,7 +328,7 @@ HD_IMAGES = {
     ]),
     # The map at 6000 px, upscaled 2x from the 3000 px original with Upscayl
     # (UltraSharp model): no sharper source exists, the rulebook's map is no larger
-    'Map HD.png': ('', [
+    'Map HD.png': ('https://steamusercontent-a.akamaihd.net/ugc/11092464789231718007/521644F9CFEB229D552CAE8631300FCC4C8D91F7/', [
         'http://cloud-3.steamusercontent.com/ugc/967597981819181985/E53E507546B6E37C1FA1C57D693EFF0B65E79259/',
     ]),
 }
@@ -341,7 +341,8 @@ HD_IMAGES = {
 # old face URL: (new face URL, new back URL, NumWidth, NumHeight)
 HD_DECKS = {
     'http://cloud-3.steamusercontent.com/ugc/958591860104017424/C4DCA9522FF57CC9D4F93DDFA7B5573FED237FD7/':
-        ('', '', 3, 2),   # "Deck Trains Front HD.png", "Deck Trains Back HD.png"
+        ('https://steamusercontent-a.akamaihd.net/ugc/10467345913706447174/9BA930B330791549315535E3ED5336FC485207F4/',
+         'https://steamusercontent-a.akamaihd.net/ugc/9666617568936084462/236661D0D36B72351D6DA5FFCD52650E1669341E/', 3, 2),   # "Deck Trains Front HD.png", "Deck Trains Back HD.png"
 }
 
 

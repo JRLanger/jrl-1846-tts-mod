@@ -147,6 +147,5 @@ To find a new upload's URL, match the file's SHA-1 to its entry in Steam's
 userdata/<id>/286160/remote/CloudInfo.bson. An empty URL keeps the old image.
 The map ("Map HD.png", 6000 px) and the train sheets ("Deck Trains Front/Back
 HD.png", 3x2 grid, `HD_DECKS`) are AI upscales made with Upscayl (UltraSharp
-for the map, Standard for the trains); their URLs stay empty until JR uploads
-them. The rulebook PDF is JR's unchanged copy on the Steam Cloud (RULEBOOK_URL). "Marker Remove IV.png" fixes
+for the map, Standard for the trains), uploaded on 2026-12-14. The rulebook PDF is JR's unchanged copy on the Steam Cloud (RULEBOOK_URL). "Marker Remove IV.png" fixes
 the old backs that said "remove VI" (the markers go in phase IV).
