@@ -45,12 +45,12 @@ test for a fix, break the fix on purpose and check that the test fails.
 Build the save and copy it to TTS (run from the parent folder):
 
 ```bash
-python3 Mod/build.py "Save Games/Publicado 2018-10-15 (Workshop 1539180846)/1539180846.json" "Save Games/0.23 - Em desenvolvimento/TS_Save_4.json" "JRL 1846 v0.25"
-cp "Save Games/0.23 - Em desenvolvimento/TS_Save_4.json" ~/Library/Tabletop\ Simulator/Saves/"JRL 1846 v0.25.json"
+python3 Mod/build.py "Save Games/Publicado 2018-10-15 (Workshop 1539180846)/1539180846.json" "Save Games/0.23 - Em desenvolvimento/TS_Save_4.json" "JRL 1846 v0.26"
+cp "Save Games/0.23 - Em desenvolvimento/TS_Save_4.json" ~/Library/Tabletop\ Simulator/Saves/"JRL 1846 v0.26.json"
 ```
 
 (The output folder still says 0.23; ask JR before you create a new folder.)
-JR then loads "JRL 1846 v0.25" in TTS and tests. Tell him exactly what to check.
+JR then loads "JRL 1846 v0.26" in TTS and tests. Tell him exactly what to check.
 
 Commit and push when a change works and the tests pass. The repo's git config
 already uses JR's GitHub noreply email; never put his Gmail in commits.
@@ -60,8 +60,8 @@ the change fixes it.
 Versions: the version changes only when JR uploads to the Workshop. He does
 the upload himself. When he says it is uploaded: tag the uploaded commit
 (`git tag -a v0.25 <commit> -m "v0.25, uploaded to the Workshop on <date>"`),
-push the tag, and update the versions table in README.md. v0.24 was uploaded
-on 2026-12-13; the code in development is v0.25. JR also wants Steam change
+push the tag, and update the versions table in README.md. v0.25 was uploaded
+on 2026-12-14; the code in development is v0.26. JR also wants Steam change
 notes in English BBCode for each upload (`[b]`, `[list]`, `[*]`).
 
 ## Testing live in TTS
