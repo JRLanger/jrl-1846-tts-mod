@@ -125,7 +125,7 @@ Not worth it: route revenue, tile placement checks, forced train purchases.
 
 ## 2nd edition only (2021)
 
-The rulebook on the table is already the 2nd edition (GMT URL in build.py).
+The rulebook on the table is already the 2nd edition (Steam Cloud copy of GMT's PDF, URL in build.py).
 The rules are the same except:
 
 - Two new privates. Little Miami: orange group, $40, income $15, two extra $0
@@ -144,5 +144,9 @@ Sharper tokens and markers: `HD_IMAGES` in build.py maps each 1024 px image in
 "JRL Mod/HD Images" to the old URLs it replaces. JR uploaded all 17 to the
 Cloud Manager folder "HD Images" (2026-12-14); the build swaps 51 references.
 To find a new upload's URL, match the file's SHA-1 to its entry in Steam's
-userdata/<id>/286160/remote/CloudInfo.bson. An empty URL keeps the old image. "Marker Remove IV.png" fixes
+userdata/<id>/286160/remote/CloudInfo.bson. An empty URL keeps the old image.
+The map ("Map HD.png", 6000 px) and the train sheets ("Deck Trains Front/Back
+HD.png", 3x2 grid, `HD_DECKS`) are AI upscales made with Upscayl (UltraSharp
+for the map, Standard for the trains); their URLs stay empty until JR uploads
+them. The rulebook PDF is JR's unchanged copy on the Steam Cloud (RULEBOOK_URL). "Marker Remove IV.png" fixes
 the old backs that said "remove VI" (the markers go in phase IV).

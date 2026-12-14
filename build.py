@@ -234,8 +234,9 @@ def add_removed_bag(save):
 
 RULEBOOK = 'b18460'
 # GMT's own copy of the rulebook (2nd edition, 2021, with the 2 player
-# variant): TTS loads it from GMT, the mod does not carry the PDF
-RULEBOOK_URL = 'https://gmtwebsiteassets.s3.us-west-2.amazonaws.com/1846/1846-RULES-2021.pdf'
+# variant), an unchanged copy JR uploaded to the Steam Cloud so it keeps
+# working if GMT moves its file
+RULEBOOK_URL = 'https://steamusercontent-a.akamaihd.net/ugc/13510764747947312533/EEC120C192A4E6F89E5ECA36BEFDAC5F86C307AE/'
 
 
 def add_rulebook(save):
@@ -325,6 +326,22 @@ HD_IMAGES = {
     'Token PR.png': ('https://steamusercontent-a.akamaihd.net/ugc/17923116428509184610/CB696A9E763BDD141AA5D2969410EDCD2DFFE6E2/', [
         'http://cloud-3.steamusercontent.com/ugc/958592200489873859/C9A03846589067257E690E5900D0C99D8E533E4F/',
     ]),
+    # The map at 6000 px, upscaled 2x from the 3000 px original with Upscayl
+    # (UltraSharp model): no sharper source exists, the rulebook's map is no larger
+    'Map HD.png': ('', [
+        'http://cloud-3.steamusercontent.com/ugc/967597981819181985/E53E507546B6E37C1FA1C57D693EFF0B65E79259/',
+    ]),
+}
+
+# Sharper train cards. The old sheets hold the 4 double-sided train cards in 4
+# of 70 slots (10x7), so each face got 410x585 px. The new sheets hold them on a
+# 3x2 grid at 1640x2340 px each, upscaled 4x with Upscayl (Standard model, which
+# smooths the JPEG blocks in the locomotive pictures). Slots 0-3 keep the same
+# card ids (300-303); slot 5, the last one, keeps the old hidden-card image.
+# old face URL: (new face URL, new back URL, NumWidth, NumHeight)
+HD_DECKS = {
+    'http://cloud-3.steamusercontent.com/ugc/958591860104017424/C4DCA9522FF57CC9D4F93DDFA7B5573FED237FD7/':
+        ('', '', 3, 2),   # "Deck Trains Front HD.png", "Deck Trains Back HD.png"
 }
 
 
@@ -346,6 +363,24 @@ def upgrade_images(save):
 
     walk(save['ObjectStates'])
     return swapped
+
+
+def upgrade_decks(save):
+    """Points the train cards at their sharper 3x2 sheets. Returns how many cards and decks it changed."""
+    changed = 0
+
+    def walk(objects):
+        nonlocal changed
+        for obj in objects:
+            for deck in (obj.get('CustomDeck') or {}).values():
+                face, back, width, height = HD_DECKS.get(deck['FaceURL'], ('', '', 0, 0))
+                if face and back:
+                    deck.update(FaceURL=face, BackURL=back, NumWidth=width, NumHeight=height)
+                    changed += 1
+            walk(obj.get('ContainedObjects', []))
+
+    walk(save['ObjectStates'])
+    return changed
 
 
 
@@ -453,6 +488,7 @@ def main():
     walk(save['ObjectStates'])
     add_second_printing(save, args.deck_url, args.pork_url)
     sharper = upgrade_images(save)   # after the Pork markers: they share the Meat Packing back
+    sharper += upgrade_decks(save)
     placed = layout.apply(save)
     hide_draft_cards_face_down(save)
     # Seat boards are locked: a stray key or click must not delete or drag one
