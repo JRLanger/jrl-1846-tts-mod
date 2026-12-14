@@ -127,11 +127,13 @@ SEATS = [('dbf0d5', '1bcaf0', 'White'), ('1bcbb3', '90cb08', 'Red'), ('78805b', 
          ('3f5103', 'fd9fc1', 'Yellow'), ('28fb48', 'f282f1', 'Blue')]
 
 
-# Bag for the pieces the setup removes: left of the private rows
 HAND_Y = 2.5
 HAND_Z = -34.5             # the table ends at z -32; the seat boards reach -30.7
 HAND_SCALE = (9.5, 5.0, 4.0)
-REMOVED_BAG = ('ba9001', -34.75, -16.5)
+# Bag for the pieces the setup removes: off the felt, on the left wooden edge
+# of the table below the rulebook, with a gap (the PDF reaches z -1.2; the bag is
+# 1.9 deep). build.py adds it at a height that drops it onto the wood.
+REMOVED_BAG = ('ba9001', -53.5, -4.2)
 
 
 def _place(obj, x, z, rot_y=None, flat=True):

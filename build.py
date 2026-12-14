@@ -216,9 +216,11 @@ def add_removed_bag(save):
     """Adds the Removed at setup bag. Returns 1 if it added it."""
     if any(obj.get('GUID') == REMOVED_BAG for obj in save['ObjectStates']):
         return 0
+    # posY: on the wooden table edge (top at y 1.70; the bag's base is 0.2
+    # below its position), with a small drop
     save['ObjectStates'].append({
         'GUID': REMOVED_BAG, 'Name': 'Bag',
-        'Transform': {'posX': 0.0, 'posY': 1.0, 'posZ': 0.0, 'rotX': 0.0, 'rotY': 180.0, 'rotZ': 0.0,
+        'Transform': {'posX': 0.0, 'posY': 1.6, 'posZ': 0.0, 'rotX': 0.0, 'rotY': 180.0, 'rotZ': 0.0,
                       'scaleX': 1.0, 'scaleY': 1.0, 'scaleZ': 1.0},
         'Nickname': 'Removed at setup',
         'Description': 'Pieces removed for the number of players. Not used in this game.',
