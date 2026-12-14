@@ -95,10 +95,10 @@ and let JR test it live before the next.
 1. Done (v0.24): when the Bank funds the Big 4 or Michigan Southern (its card
    reached a player board), Global `placeIndependentToken` puts its token on
    Indianapolis (G9) or Detroit (C15). An unbought independent keeps its token.
-2. "Private income" button on the Bank: pays each private's income to whoever
-   holds the card (seat zone or charter zone) at the start of each OR (6.1A).
-   Incomes are in `PRIVATE_INFO` in Global.lua. The Bank already finds the
-   owners of the independents (`findPrivateOwnerNow`); extend that.
+2. Done (v0.26): "PRIVATE INCOME" button on the Bank (section 7c) pays each
+   private's income to the holder of its card (seat or charter zone) (6.1A).
+   `PRIVATE_INCOME` in Bank.lua must match `PRIVATE_INFO` (a test checks).
+   A second click before any payout asks to confirm; nothing after phase III.
 3. Holding and certificate limit warnings (5.36, 5.4): warn, don't block.
    60% per corporation; certificate limit by players and corporations in
    play (chart in 5.4); privates count, privates held by corporations don't.

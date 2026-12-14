@@ -173,7 +173,7 @@ do -- buttons are created in index order, so editButton hits the right button
   for i, button in ipairs(t.bank.buttons) do
     check(button.index == button.createdAs, 'bank button ' .. tostring(button.label) .. ' created at ' .. button.createdAs .. ' but index ' .. button.index)
   end
-  check(#t.bank.buttons == 52, 'bank has 52 buttons, got ' .. #t.bank.buttons)
+  check(#t.bank.buttons == 53, 'bank has 53 buttons, got ' .. #t.bank.buttons)
 end
 
 do -- a new table (no saved Bank state) waits for the number of players
@@ -494,6 +494,90 @@ do -- starting treasury, purchase by a corporation and phase III
   t.env.buttonPressNewGame4(); t.env.confirmNewGame()
   check(t.env.independents[13].status == 'open' and not t.env.independents[13].funded and not t.env.phaseIII, 'new game resets the independents')
   check(label(t.privates[13], 'statusLabel') == '', 'new game clears the board status')
+end
+
+do -- private income at the start of each operating round (rules 4.2A, 6.1A)
+  local t = setupTable(3)
+  tick(t)
+  local bank = treasury(t, 15)
+  t.env.buttonPressPrivateIncome(nil, 'Red')
+  check(lastMessage(t):find('No private company with income') ~= nil, 'no privates on the boards: nothing to pay: ' .. lastMessage(t))
+
+  table.insert(t.zones[1].cards, card('Lake Shore Line'))
+  table.insert(t.zones[1].cards, deck({'Steamboat Company', 'PR Share'}))
+  table.insert(t.zones[2].cards, card('Tunnel Blasting Company'))
+  table.insert(t.zones[2].cards, card('Big 4'))           -- independent: no income
+  table.insert(t.zones[2].cards, card('Mail Contract'))   -- $0 income
+  table.insert(t.zones[12].cards, card('Boomtown'))       -- owned by PR
+  table.insert(t.zones[16].cards, card('Ohio & Indiana')) -- on the stock market: nobody's
+  local held = card('Michigan Central'); held.held_by_color = 'Red'
+  table.insert(t.zones[3].cards, held)                    -- held over a board: ignored
+  tick(t)
+  local tooltip = button(t.bank, 'privateIncomeButton').tooltip
+  check(tooltip:find('Seat 1 $25 (Lake Shore Line $15, Steamboat Company $10)', 1, true) ~= nil, 'tooltip shows Seat 1 income: ' .. tooltip)
+  check(tooltip:find('Seat 2 $20 (Tunnel Blasting Company $20)', 1, true) ~= nil, 'tooltip shows Seat 2 income')
+  check(tooltip:find('PR $10 (Boomtown $10)', 1, true) ~= nil, 'tooltip shows PR income')
+
+  local before = {treasury(t, 1), treasury(t, 2), treasury(t, 3), treasury(t, 12), treasury(t, 13)}
+  t.env.buttonPressPrivateIncome(nil, 'Red')
+  check(treasury(t, 1) == before[1] + 25, 'Seat 1 gets $15 + $10, also from a card in a deck')
+  check(treasury(t, 2) == before[2] + 20, 'Seat 2 gets $20; Big 4 and Mail Contract pay nothing')
+  check(treasury(t, 3) == before[3], 'a card held over a board pays nothing')
+  check(treasury(t, 12) == before[4] + 10, 'a private owned by a corporation pays the corporation')
+  check(treasury(t, 13) == before[5], 'the independent itself is not paid')
+  check(treasury(t, 15) == bank - 55, 'the bank pays $55 in all')
+  check(t.env.gameLog[1]:find('Private income paid', 1, true) ~= nil, 'income is logged: ' .. t.env.gameLog[1])
+  local told = false
+  for _, m in ipairs(t.world.messages) do if m:find('Seat 1: you may assign the Steamboat port marker', 1, true) then told = true end end
+  check(told, 'the Steamboat owner is reminded to assign the port marker')
+
+  -- A second click before any railroad pays out asks for confirmation
+  t.env.buttonPressPrivateIncome(nil, 'Red')
+  check(treasury(t, 15) == bank - 55, 'second click does not pay yet')
+  check(label(t.bank, 'privateIncomeButton') == 'PAY INCOME AGAIN?', 'button asks to confirm')
+  check(lastMessage(t):find('already paid', 1, true) ~= nil, 'warns that income was already paid')
+  t.world.timers[#t.world.timers]()
+  check(label(t.bank, 'privateIncomeButton') == 'PRIVATE INCOME', 'confirmation times out')
+  t.env.buttonPressPrivateIncome(nil, 'Red')
+  t.env.buttonPressPrivateIncome(nil, 'Red')
+  check(treasury(t, 15) == bank - 110, 'confirming pays again')
+  check(label(t.bank, 'privateIncomeButton') == 'PRIVATE INCOME', 'button back after confirming')
+
+  -- After a railroad pays out, the next income needs only one click
+  t.env.buttonPressPayoutCompany(); t.env.entityButtonPress12(); type(t, '50')
+  t.env.withholdDividends(nil, 'Red')
+  bank = treasury(t, 15)
+  t.env.buttonPressPrivateIncome(nil, 'Red')
+  check(treasury(t, 15) == bank - 55, 'one click pays after a railroad operated')
+
+  local saved = t.env.onSave()
+  check(saved.incomePaid == true, 'income state is saved')
+  local t2 = setupTable(0)
+  t2.env.onLoad(saved)
+  check(t2.env.incomePaid == true, 'income state is loaded')
+
+  -- Phase III: the privates are gone
+  t.env.startPhaseIII({'Red'})
+  bank = treasury(t, 15)
+  t.env.buttonPressPrivateIncome(nil, 'Red')
+  check(treasury(t, 15) == bank and lastMessage(t):find('Phase III', 1, true) ~= nil, 'no income after phase III')
+
+  -- Not before the game, nor during the draft
+  local t3 = setupTable(0)
+  t3.env.buttonPressPrivateIncome(nil, 'Red')
+  check(lastMessage(t3):find('Select the number of players', 1, true) ~= nil, 'no income before the game is set up')
+  local t4 = setupTable(3)
+  table.insert(t4.zones[1].cards, card('Lake Shore Line'))
+  t4.env.setDraftRunning({true})
+  local seat1 = treasury(t4, 1)
+  t4.env.buttonPressPrivateIncome(nil, 'Red')
+  check(treasury(t4, 1) == seat1 and lastMessage(t4):find('draft', 1, true) ~= nil, 'no income during the draft')
+  t4.env.buttonPressPrivateIncome(nil, 'Red')
+  t4.env.setDraftRunning({false})
+  t4.env.buttonPressPrivateIncome(nil, 'Red')
+  check(treasury(t4, 1) == seat1 + 15, 'income paid after the draft')
+  t4.env.buttonPressNewGame3(); t4.env.confirmNewGame()
+  check(t4.env.incomePaid == false, 'a new game resets the income state')
 end
 
 do -- saves from before v0.17: state guessed from the table, no money moved
@@ -1398,6 +1482,15 @@ do -- every private has its card text, price and income
   check(env.cardInfo('Mail Contract') == 'Mail Contract: $80, income $0', 'Mail Contract label')
   local _, blank = env.cardInfo('Player Card 2')
   check(blank:find('no private', 1, true) ~= nil, 'a player card says it buys nothing')
+  -- The Bank pays the incomes from its own table: it must match the cards
+  local t = setupTable(0)
+  for name, info in pairs(env.PRIVATE_INFO) do
+    local expected = (info.income or 0) > 0 and info.income or nil
+    check(t.env.PRIVATE_INCOME[name] == expected, name .. ': the Bank pays the income on the card')
+  end
+  for name in pairs(t.env.PRIVATE_INCOME) do
+    check(env.PRIVATE_INFO[name] ~= nil, name .. ': the Bank pays only real privates')
+  end
 end
 
 do -- Draft by hand in the middle of a turn: the dealt cards go back on the deck

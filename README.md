@@ -62,6 +62,16 @@ Com 2 jogadores a compra das privadas continua à mão.
 
 As mãos dos jogadores ficam logo depois da beira da mesa, atrás do tabuleiro de cada assento, embaixo do nome do jogador. Em 2018 elas eram zonas minúsculas escondidas, e nenhuma carta entrava numa mão. No draft à mão, o jogador da vez passa o mouse no baralho "Private Draft" e aperta o número de cartas a tirar: elas vão direto para a mão dele.
 
+## Renda das privadas
+
+No começo de cada rodada de operações, aperte "PRIVATE INCOME" no The Bank (regras 4.2A e 6.1A). O Bank paga a renda de cada privada a quem tem a carta: o jogador (carta no tabuleiro do assento) ou a companhia (carta na carta da companhia). Passe o mouse no botão para ver quem vai receber quanto antes de apertar.
+
+- Big 4 e Michigan Southern não têm renda (elas operam), e a Mail Contract rende $0.
+- Cartas na mão, na bolsa ou fora dos tabuleiros não recebem.
+- Se o dono da Steamboat Company é um jogador, o Bank lembra que ele pode designar o marcador do porto agora.
+- Um segundo clique antes de alguma ferrovia pagar dividendos pede confirmação (o botão fica vermelho, "PAY INCOME AGAIN?"), para um clique duplo não pagar duas vezes.
+- Depois da fase III as privadas saem do jogo e o botão só avisa. Durante o draft o botão não paga.
+
 ## Versões
 
 A versão muda só quando um lote vai para o Workshop. Entre uploads, os builds usam a próxima versão e sobrescrevem a pasta `Save Games/<versão> - Em desenvolvimento`.

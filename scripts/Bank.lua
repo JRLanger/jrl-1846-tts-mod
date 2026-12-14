@@ -9,7 +9,7 @@
 --   4. Keypad
 --   5. FROM / TO / payout company selection
 --   6. Money transfers
---   7. Dividends
+--   7. Dividends (7b independents, 7c private income)
 --   8. Game log
 --   9. Zones and share counting
 --  10. New game
@@ -197,6 +197,9 @@ addButton('payFullButton', {label = 'PAY FULL', click_function = 'payFullDividen
 addButton('payHalfButton', {label = 'PAY HALF', click_function = 'payHalfDividends', position = {0.31, 0.1, 1.34}, width = 1000, height = 400})
 addButton('WithholdButton', {label = 'WITHHOLD', click_function = 'withholdDividends', position = {0.93, 0.1, 1.34}, width = 1000, height = 400})
 
+-- Private income, paid at the start of each operating round
+addButton('privateIncomeButton', {label = 'PRIVATE INCOME', click_function = 'buttonPressPrivateIncome', position = {0, 0.1, 1.62}, width = 2000, height = 300, font_size = 130})
+
 -- New game: four player count buttons, swapped for YES / NO while asking
 addButton('newGameLabel', {label = 'Start a New Game', position = {0, 0.1, 1.88}, font_size = 200})
 for playerCount = 2, 5 do
@@ -282,6 +285,7 @@ shareCounts = {}       -- shareCounts[holder][company] = number of shares
 lastSharesPushed = {}  -- last share label sent to each board, to skip unchanged updates
 lastTooltips = {}      -- last payout tooltips, to skip unchanged updates
 privateOwners = {}     -- privateOwners[independent] = seat or company holding its card
+zoneCardNames = {}     -- zoneCardNames[holder][card name] = true, from the last refresh
 gameLog = {}
 
 function onSave()
@@ -290,6 +294,7 @@ function onSave()
     gameLog = gameLog,
     independents = independentsForSave(),
     phaseIII = phaseIII,
+    incomePaid = incomePaid,
     gameStarted = gameStarted,
     autoSetup = autoSetup,
     autoDraft = autoDraft,
@@ -314,6 +319,7 @@ function onLoad(saved_data)
     gameLog = loaded_data.gameLog or {}
     loadIndependents(loaded_data.independents)
     phaseIII = loaded_data.phaseIII == true
+    incomePaid = loaded_data.incomePaid == true
     gameStarted = loaded_data.gameStarted ~= false  -- saves before v0.21 had a game going
     autoSetup = loaded_data.autoSetup ~= false
     autoDraft = loaded_data.autoDraft ~= false
@@ -342,6 +348,7 @@ function refresh()
   updateShareCounts()
   if gameStarted and not draftRunning then checkIndependents() end
   payoutTooltipUpdate()
+  privateIncomeTooltipUpdate()
 end
 
 -- Update the Treasury labels for all entities
@@ -628,6 +635,7 @@ function payDividends(kind, playerColor)
     transferFunds(countSharesNow(seat, company) * perShare, seat, BANK)
   end
   transferFunds(retained + countSharesNow(company, company) * perShare, company, BANK)
+  incomePaid = false
   resetOperations()
   payoutTooltipUpdate()
 end
@@ -660,6 +668,7 @@ function payIndependent(independent, kind, runValue, playerColor)
   end
   transferFunds(runValue / 2, owner, BANK)
   transferFunds(runValue / 2, independent, BANK)
+  incomePaid = false
   resetOperations()
   payoutTooltipUpdate()
 end
@@ -816,6 +825,138 @@ function pushIndependentStatus()
       lastStatusPushed[independent] = text
     end
   end
+end
+
+----------------------------------------------------------------------------
+-- 7c. Private income (rules 4.2A and 6.1A)
+--
+-- At the start of each operating round the bank pays each private company's
+-- income to whoever holds its card: a player (seat board) or a corporation
+-- (its charter). The independents (Big 4, Michigan Southern) have no income:
+-- they operate instead. Phase III removes the privates, so they stop paying.
+----------------------------------------------------------------------------
+
+-- Income of each private, as in PRIVATE_INFO in Global.lua (a test checks
+-- they match). The Mail Contract ($0) only adds to its owner's routes.
+PRIVATE_INCOME = {
+  ['Little Miami'] = 15, ['Boomtown'] = 10,
+  ['Lake Shore Line'] = 15, ['Michigan Central'] = 15, ['Ohio & Indiana'] = 15,
+  ['Steamboat Company'] = 10, ['Meat Packing Company'] = 15, ['Tunnel Blasting Company'] = 20,
+  ['Chicago and Western Indiana'] = 10,
+}
+INCOME_CONFIRM_SECONDS = 4
+-- True once the income is paid, false again when a railroad pays out.
+-- A second click before that asks for confirmation (a double click).
+incomePaid = false
+local incomeConfirming = false
+
+-- Who gets what: a list of {holder, total, privates = {names}}, seats first.
+-- namesOf(holder) gives the set of card names on that holder's board.
+function privateIncomes(namesOf)
+  local list, seen = {}, {}
+  for holder = FIRST_SEAT, LAST_COMPANY do
+    local privates = {}
+    for name in pairs(namesOf(holder) or {}) do
+      if PRIVATE_INCOME[name] ~= nil and not seen[name] then
+        seen[name] = true
+        table.insert(privates, name)
+      end
+    end
+    if #privates > 0 then
+      table.sort(privates)
+      local total = 0
+      for _, name in ipairs(privates) do total = total + PRIVATE_INCOME[name] end
+      table.insert(list, {holder = holder, total = total, privates = privates})
+    end
+  end
+  return list
+end
+
+-- 'Seat 1 $25 (Lake Shore Line $15, Steamboat Company $10)'
+local function incomeLine(item)
+  local parts = {}
+  for _, name in ipairs(item.privates) do table.insert(parts, name .. ' $' .. PRIVATE_INCOME[name]) end
+  return gameEntities[item.holder].name .. ' $' .. item.total .. ' (' .. table.concat(parts, ', ') .. ')'
+end
+
+-- The button's tooltip shows who will be paid, from the last refresh
+function privateIncomeTooltipUpdate()
+  if incomeConfirming then return end
+  local tooltip
+  if phaseIII then
+    tooltip = 'Phase III has started: the private companies are gone and pay no income'
+  else
+    local lines = {'Start of each operating round: the bank pays each private company\'s income to its owner'}
+    for _, item in ipairs(privateIncomes(function(holder) return zoneCardNames[holder] end)) do
+      table.insert(lines, incomeLine(item))
+    end
+    tooltip = table.concat(lines, '\n')
+  end
+  setTooltip('privateIncomeButton', tooltip)
+end
+
+local function showIncomeButton(confirm)
+  if confirm then
+    editBankButton('privateIncomeButton', {label = 'PAY INCOME AGAIN?', color = {170/255, 0, 0}, font_color = WHITE})
+  else
+    editBankButton('privateIncomeButton', {label = 'PRIVATE INCOME', color = LIGHT_GREY, font_color = BLACK})
+  end
+end
+
+function buttonPressPrivateIncome(obj, playerColor)
+  if not requireGame(playerColor) then return end
+  if draftRunning then
+    warn('Finish the private draft first', playerColor)
+    return
+  end
+  if phaseIII then
+    warn('Phase III has started: the private companies are gone and pay no income', playerColor)
+    return
+  end
+  -- Look again now, so a card moved in the last half second is counted right
+  local incomes = privateIncomes(function(holder)
+    local _, names = scanZone(holder)
+    return names
+  end)
+  if #incomes == 0 then
+    warn('No private company with income is on a player board or a corporation charter', playerColor)
+    return
+  end
+  if incomePaid and not incomeConfirming then
+    incomeConfirming = true
+    showIncomeButton(true)
+    warn('Private income was already paid, and no railroad has paid out since. Click again to pay it again.', playerColor)
+    Wait.time(function()
+      if incomeConfirming then
+        incomeConfirming = false
+        showIncomeButton(false)
+      end
+    end, INCOME_CONFIRM_SECONDS)
+    return
+  end
+  if incomeConfirming then
+    incomeConfirming = false
+    showIncomeButton(false)
+  end
+
+  local lines = {}
+  local steamboatOwner = nil
+  for _, item in ipairs(incomes) do
+    transferFunds(item.total, item.holder, BANK)
+    table.insert(lines, incomeLine(item))
+    for _, name in ipairs(item.privates) do
+      if name == 'Steamboat Company' and isSeat(item.holder) then steamboatOwner = item.holder end
+    end
+  end
+  incomePaid = true
+  insertToLog('Private income paid')
+  broadcastToAll('Private income: ' .. table.concat(lines, '; '), {1, 1, 1})
+  -- Rule notes, Steamboat Company: before a corporation buys it, its owner
+  -- assigns the port marker during the private income step
+  if steamboatOwner ~= nil then
+    broadcastToAll(gameEntities[steamboatOwner].name .. ': you may assign the Steamboat port marker to a corporation or independent now', {1, 1, 1})
+  end
+  privateIncomeTooltipUpdate()
 end
 
 ----------------------------------------------------------------------------
@@ -1005,6 +1146,7 @@ function updateShareCounts()
   for _, holder in ipairs(shareHolders()) do
     local counts, names = scanZone(holder)
     shareCounts[holder] = counts
+    zoneCardNames[holder] = names
     for independent, cardName in pairs(INDEPENDENT_CARDS) do
       if names[cardName] and holder ~= STOCK_MARKET and owners[independent] == nil then
         owners[independent] = holder
@@ -1165,6 +1307,7 @@ function newGame(playerCount)
   end
   resetIndependents()
   pushIndependentStatus()
+  incomePaid = false
   resetOperations()
   updateTreasuryLabels()
   -- The first game on this table also sets up the pieces (Global.lua)
