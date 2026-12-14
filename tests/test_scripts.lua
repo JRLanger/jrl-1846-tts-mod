@@ -434,9 +434,16 @@ do -- starting treasury, purchase by a corporation and phase III
   tick(t)
   check(treasury(t, 13) == 40 and treasury(t, 15) == bank - 40, 'Big 4 gets $40 from the bank when a player gets it')
   check(t.env.gameLog[1]:find('Transferred %$40 from BANK to B4') ~= nil, 'funding is logged: ' .. t.env.gameLog[1])
+  local function tokenCalls()
+    local names = {}
+    for _, c in ipairs(t.world.setupCalls) do if c.name == 'placeIndependentToken' then table.insert(names, c.playerCount) end end
+    return names
+  end
+  check(#tokenCalls() == 1 and tokenCalls()[1] == 'Big 4', 'the Big 4 token goes on the map when it is funded')
   removeCard(t.zones[3], 'Big 4'); tick(t, 2)
   table.insert(t.zones[2].cards, card('Big 4')); tick(t, 2)
   check(treasury(t, 13) == 40, 'Big 4 is funded only once, even if it changes hands')
+  check(#tokenCalls() == 1, 'the token is placed only once')
 
   local held = card('Michigan Southern'); held.held_by_color = 'Red'
   table.insert(t.zones[12].cards, held); tick(t, 3)
@@ -808,8 +815,8 @@ for _, playerCount in ipairs({2, 3, 4, 5}) do
     check(lines[1] == 'Setting up the table for ' .. playerCount .. ' players', what .. 'first line announces the setup')
     check(lines[#lines]:find('Table ready', 1, true) ~= nil, what .. 'last line says the table is ready')
     check(#world.messages == #lines, what .. 'every log line is also shown on screen')
-    -- 2 players have no draft: the tokens go on the map now; else at the reveal
-    check(independentTokensHome(world, env) == (playerCount == 2), what .. 'independent tokens placed only without a draft')
+    -- the tokens wait on their boards until a player owns the independent
+    check(not independentTokensHome(world, env), what .. 'independent tokens stay on their boards')
 
     -- unused seats
     for seat = 1, 5 do
@@ -914,9 +921,7 @@ for _, playerCount in ipairs({2, 3, 4, 5}) do
       local x = env.CHARTER_COLUMNS[column]
       check(board.position.x == x and math.abs(board.position.z - independentZ) < 0.001, what .. 'independent ' .. column .. ' under the charters')
       check(math.abs(world.objects[independent.train].position.z - (independentZ - 1.5)) < 0.001, what .. 'independent ' .. column .. ' 2-train moved with it')
-      if playerCount > 2 then  -- with 2 players the token is already on the map
-        check(math.abs(world.objects[independent.token].position.x - (x - 4)) < 0.001, what .. 'independent ' .. column .. ' token moved with it')
-      end
+      check(math.abs(world.objects[independent.token].position.x - (x - 4)) < 0.001, what .. 'independent ' .. column .. ' token moved with it')
       if board.movedAt ~= nil then
         check(board.maxY >= env.CRUISE_Y and not board.movedUnlocked and not board.locked, what .. 'independent ' .. column .. ' crosses above the table, locked')
         for _, guid in ipairs({independent.train, independent.token}) do
@@ -1263,6 +1268,11 @@ for _, playerCount in ipairs({3, 4, 5}) do
 
     -- every private ends with exactly one seat, paid once at its price
     check(env.draft.active == false and env.draft.phase == 'done', what .. 'draft finished')
+    check(world.objects['92e068'].position.x == -44 and world.objects['45a20f'].position.x == -34,
+      what .. 'the reveal leaves the tokens for the Bank to place')
+    env.placeIndependentToken({'Big 4'})
+    check(world.objects['45a20f'].position.x == -34, what .. 'only the named independent is placed')
+    env.placeIndependentToken({'Michigan Southern'})
     for _, home in ipairs({
       {'92e068', -10.47, 1.42, 'Big 4 in Indianapolis'},
       {'45a20f', -3.02, 10.41, 'Michigan Southern in Detroit'},
@@ -1370,7 +1380,7 @@ do -- setup with the automatic draft off: no draft, the log says how to draft by
   local told = false
   for _, line in ipairs(world.bank.lines) do if line:find('draft the privates by hand', 1, true) and line:find('past the table edge', 1, true) then told = true end end
   check(told, 'the log says where the hands are')
-  check(independentTokensHome(world, env), 'draft by hand: independent tokens on the map')
+  check(not independentTokensHome(world, env), 'draft by hand: independent tokens wait for an owner')
 end
 
 do -- every private has its card text, price and income
@@ -1400,7 +1410,7 @@ do -- Draft by hand in the middle of a turn: the dealt cards go back on the deck
   env.stopDraft(world.Player['White'])
   check(world.deck.getQuantity() == 9 and #env.draft.dealt == 0, 'stop puts the dealt cards back on the deck, got ' .. world.deck.getQuantity())
   check(world.deck.interactable == true, 'the deck is free to handle')
-  check(independentTokensHome(world, env), 'stopped draft: independent tokens on the map')
+  check(not independentTokensHome(world, env), 'stopped draft: independent tokens wait for an owner')
 end
 
 do -- the last private: offered in turn, $10 less per pass, free at $0

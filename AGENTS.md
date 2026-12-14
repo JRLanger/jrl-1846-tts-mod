@@ -92,9 +92,9 @@ the hard way:
 Rule numbers refer to the GMT rulebook. Do one item at a time, with tests,
 and let JR test it live before the next.
 
-1. Done (v0.24): Big 4 and Michigan Southern tokens go on Indianapolis (G9)
-   and Detroit (C15) at the reveal, when the draft is stopped, or at the end of
-   setup when there is no automatic draft (`placeIndependentTokens`).
+1. Done (v0.24): when the Bank funds the Big 4 or Michigan Southern (its card
+   reached a player board), Global `placeIndependentToken` puts its token on
+   Indianapolis (G9) or Detroit (C15). An unbought independent keeps its token.
 2. "Private income" button on the Bank: pays each private's income to whoever
    holds the card (seat zone or charter zone) at the start of each OR (6.1A).
    Incomes are in `PRIVATE_INFO` in Global.lua. The Bank already finds the

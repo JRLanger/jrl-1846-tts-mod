@@ -756,6 +756,7 @@ function fundIndependent(independent, owner)
   local name = gameEntities[independent].name
   independents[independent].funded = true
   transferFunds(START_TREASURY[independent], independent, BANK)
+  Global.call('placeIndependentToken', {INDEPENDENT_CARDS[independent]})
   broadcastToAll(name .. ' now belongs to ' .. gameEntities[owner].name .. ' and got its $' .. START_TREASURY[independent] .. ' starting treasury')
 end
 

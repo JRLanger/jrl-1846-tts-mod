@@ -65,8 +65,8 @@ CHARTER_ROW0_Z = 19.95
 CHARTER_PITCH = 7.0
 -- Independent boards by column; home is the printed token circle on the map.
 INDEPENDENT_BOARDS = {
-  {board = '231f80', train = '5c5afc', token = '92e068', home = {-10.47, 1.42}},   -- Big 4, Indianapolis (G9)
-  {board = '36b3f7', train = '94f183', token = '45a20f', home = {-3.02, 10.41}},   -- Michigan Southern, Detroit (C15)
+  {name = 'Big 4', board = '231f80', train = '5c5afc', token = '92e068', home = {-10.47, 1.42}},   -- Indianapolis (G9)
+  {name = 'Michigan Southern', board = '36b3f7', train = '94f183', token = '45a20f', home = {-3.02, 10.41}},   -- Detroit (C15)
 }
 
 -- Private company cards. tokens: markers that go with the card.
@@ -290,12 +290,14 @@ local function placeToken(guid, spot, tint)
   travel(token, spot[1], MAP_Y, spot[2], {0, 180, 0})
 end
 
--- Big 4 to Indianapolis, Michigan Southern to Detroit (rule 3.23)
-function placeIndependentTokens()
+-- Rule 3.23: an independent's token goes on the map when a player owns it:
+-- Big 4 on Indianapolis (G9), Michigan Southern on Detroit (C15). The Bank
+-- calls this when it gives the starting treasury, so an independent nobody
+-- bought keeps its token on its board. parameters[1] is the name.
+function placeIndependentToken(parameters)
   for _, independent in ipairs(INDEPENDENT_BOARDS) do
-    placeToken(independent.token, independent.home)
+    if independent.name == parameters[1] then placeToken(independent.token, independent.home) end
   end
-  return 'Big 4 token on Indianapolis (G9), Michigan Southern token on Detroit (C15)'
 end
 
 -- x of a seat when playerCount seats share the table edge evenly
@@ -665,7 +667,6 @@ function setupTable(parameters)
     step(function() return layOutTwoPlayerPrivates(keptGroup) end)
     step(function() return '2 players: up to 70% of a corporation; certificate limit 19 (16 after a corporation closes)' end)
     step(function() return '2 players: buying the last phase IV train ends the game after the next 2 ORs' end)
-    step(placeIndependentTokens)
     step(function() return 'Table ready: buy the privates, Priority Deal player first' end)
   else
     step(function() return makeDraftDeck(inPlay, playerCount) end)
@@ -676,7 +677,6 @@ function setupTable(parameters)
         return 'Table ready: the private draft starts (rule 3.2)'
       end)
     else
-      step(placeIndependentTokens)
       step(function() return 'Table ready: draft the privates by hand (rule 3.2). ' .. HAND_DRAW_HELP end)
     end
   end
@@ -1097,7 +1097,6 @@ function revealDraft()
     end
     announce('Seat ' .. seat .. ': ' .. (#bought > 0 and join(bought) or 'no private'))
   end
-  placeIndependentTokens()
   draft.active, draft.phase = false, 'done'
   -- Let the cards land on the seats before the Bank funds Big 4 and Michigan Southern
   Wait.time(function()
@@ -1123,7 +1122,6 @@ function stopDraft(player)
   UI.setAttribute('auctionPanel', 'active', 'false')
   UI.setAttribute('draftStatus', 'active', 'false')
   bankCall('setDraftRunning', {false})
-  placeIndependentTokens()
   announce('Automatic draft stopped' .. (player and player.steam_name and (' by ' .. player.steam_name) or '') .. ': finish the draft by hand')
   announce('Draft by hand: ' .. HAND_DRAW_HELP)
 end
