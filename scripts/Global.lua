@@ -334,6 +334,19 @@ function movePrivateMarkers(parameters)
   end
 end
 
+-- Rule 5.34: a launched corporation's home token (its first token, on the
+-- charter) goes on its home city. The Bank calls this when the President
+-- certificate first stays on a seat board. A token already on the map stays.
+-- parameters[1] is the corporation's name.
+function placeHomeToken(parameters)
+  local corporation = CORPORATIONS[parameters[1]]
+  if corporation == nil then return end
+  local token = getObjectFromGUID(corporation.tokens[1])
+  if token == nil or onMap(token.getPosition()) then return end
+  placeToken(corporation.tokens[1], corporation.home)
+  announce(parameters[1] .. ' launched: its home token goes on ' .. corporation.homeCity)
+end
+
 -- x of a seat when playerCount seats share the table edge evenly
 function seatX(seat, playerCount)
   local pitch = TABLE_LENGTH / playerCount

@@ -86,6 +86,12 @@ O tabuleiro de cada assento mostra, acima das ações, a linha "Certificates 9/1
 - Acima de um limite, o texto do tabuleiro fica vermelho, a linha da companhia ganha ">60%" (">70%" com 2 jogadores) e o Bank avisa todos uma vez. Ele avisa de novo se o jogador voltar ao limite e passar outra vez.
 - Ao carregar um save o tabuleiro mostra o estado, sem aviso. Durante o draft não há aviso.
 
+## Presidentes e lançamento das companhias
+
+- Quando o certificado de presidente de uma companhia fica pela primeira vez no tabuleiro de um jogador, a companhia foi lançada (5.34): a primeira ficha dela (a da esquerda, na carta da companhia) vai para a cidade de origem no mapa. Uma ficha que já está no mapa não sai do lugar. Uma troca de presidente não move ficha.
+- Quando um jogador tem mais ações de uma companhia que o presidente, o Bank avisa todos e registra no log quem deve virar presidente (5.24, 5.37). Empate não troca; entre empatados vale o primeiro assento no sentido horário a partir do presidente. O Bank não troca os certificados: os jogadores trocam o certificado de presidente por duas ações.
+- Ao carregar um save e durante o draft não há aviso nem ficha.
+
 ## Versões
 
 A versão muda só quando um lote vai para o Workshop. Entre uploads, os builds usam a próxima versão e sobrescrevem a pasta `Save Games/<versão> - Em desenvolvimento`.

@@ -1206,6 +1206,7 @@ function updateShareCounts()
   privateOwners = owners
   markerCardHolders = markerHolders
   checkLimits(lists)
+  checkPresidents()
   for _, holder in ipairs(shareHolders()) do pushShares(holder, lists[holder]) end
 end
 
@@ -1324,6 +1325,85 @@ function checkLimits(lists)
     for company = FIRST_COMPANY, LAST_COMPANY do
       if (shareCounts[seat][company] or 0) <= holding then state[company] = false end
     end
+  end
+end
+
+----------------------------------------------------------------------------
+-- 9c. Presidents (rules 5.24, 5.34, 5.37)
+--
+-- When a corporation's President certificate first stays on a seat board,
+-- the corporation is launched: Global.lua puts its home token on the map
+-- (unless it is already there). When a player holds more of a corporation
+-- than its President, the Bank warns that the President certificate changes
+-- hands. It never moves the certificates itself.
+----------------------------------------------------------------------------
+
+local presidentTracking = nil   -- {seen = {}, stable = {}, confirmed = {}} per company
+local presidentWarned = {}      -- presidentWarned[company] = the seat warned about, while it lasts
+
+-- The seat holding the President certificate of a company, from the last refresh, or nil
+function presidentSeat(company)
+  local cardName = gameEntities[company].name .. ' President Share'
+  for seat = FIRST_SEAT, LAST_SEAT do
+    if zoneCardNames[seat] ~= nil and zoneCardNames[seat][cardName] then return seat end
+  end
+  return nil
+end
+
+-- The player who should be President instead, or nil: the one with the most
+-- shares if that is more than the President's; ties go to the first seat
+-- clockwise from the President (5.24).
+function presidencyChallenger(company, president)
+  local best, bestShares = nil, shareCounts[president][company]
+  for step = 1, LAST_SEAT - FIRST_SEAT do
+    local seat = (president - FIRST_SEAT + step) % (LAST_SEAT - FIRST_SEAT + 1) + FIRST_SEAT
+    local shares = shareCounts[seat] and shareCounts[seat][company] or 0
+    if not removedEntities[seat] and shares > bestShares then
+      best, bestShares = seat, shares
+    end
+  end
+  return best
+end
+
+function checkPresidents()
+  if not gameStarted then
+    presidentTracking = nil
+    return
+  end
+  local first = presidentTracking == nil   -- after a load or a new game: only record
+  presidentTracking = presidentTracking or {seen = {}, stable = {}, confirmed = {}}
+  local t = presidentTracking
+  for company = FIRST_COMPANY, LAST_COMPANY do
+    local president = presidentSeat(company)
+    local name = gameEntities[company].name
+    if first then
+      t.seen[company], t.stable[company], t.confirmed[company] = president, OWNER_STABLE_TICKS, president
+    else
+      if president == t.seen[company] then
+        t.stable[company] = t.stable[company] + 1
+      else
+        t.seen[company], t.stable[company] = president, 1
+      end
+      if t.stable[company] == OWNER_STABLE_TICKS and president ~= t.confirmed[company] then
+        local before = t.confirmed[company]
+        t.confirmed[company] = president
+        -- First President on a seat: the corporation is launched (5.34)
+        if president ~= nil and before == nil and not draftRunning then
+          Global.call('placeHomeToken', {name})
+        end
+      end
+    end
+
+    local challenger = nil
+    if president ~= nil then challenger = presidencyChallenger(company, president) end
+    if challenger ~= nil and presidentWarned[company] ~= challenger and not first and not draftRunning then
+      local message = name .. ': ' .. gameEntities[challenger].name .. ' holds ' .. shareCounts[challenger][company] * 10 ..
+        '%, more than the President, ' .. gameEntities[president].name .. ' (' .. shareCounts[president][company] * 10 ..
+        '%). Swap the ' .. name .. ' President certificate for two of their shares (rules 5.24, 5.37)'
+      warn(message)
+      insertToLog(name .. ': ' .. gameEntities[challenger].name .. ' holds more than the President')
+    end
+    presidentWarned[company] = challenger
   end
 end
 

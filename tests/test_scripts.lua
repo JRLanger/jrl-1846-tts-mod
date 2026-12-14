@@ -519,6 +519,76 @@ do -- holding and certificate limit warnings: shown on the seat board, never blo
   check(label(t.seats[1], 'sharesLabel'):find('/10', 1, true) ~= nil, 'after a while it counts as closed: 4 players, 5 corporations = 10')
 end
 
+do -- launch: the President certificate on a seat puts the home token on the map (5.34)
+  local function homeCalls(t)
+    local list = {}
+    for _, c in ipairs(t.world.setupCalls) do if c.name == 'placeHomeToken' then table.insert(list, c.playerCount) end end
+    return list
+  end
+  local t = setupTable(4)
+  sharesOnCharters(t)
+  tick(t)   -- first refresh only records
+  moveShares(t, 12, 1, 'PR President Share', 1)
+  tick(t)
+  check(#homeCalls(t) == 0, 'the token waits until the certificate stays on the board')
+  tick(t)
+  check(#homeCalls(t) == 1 and homeCalls(t)[1] == 'PR', 'PR launched: home token placed')
+  tick(t, 3)
+  check(#homeCalls(t) == 1, 'placed once')
+  -- A President change moves the certificate between seats: no new token
+  moveShares(t, 1, 2, 'PR President Share', 1)
+  tick(t, 3)
+  check(#homeCalls(t) == 1, 'a President change places no token')
+  -- A held certificate, or one already on a seat at load, places nothing
+  local held = card('NY President Share'); held.held_by_color = 'Red'
+  table.insert(t.zones[3].cards, held)
+  tick(t, 3)
+  check(#homeCalls(t) == 1, 'a certificate held over a board places nothing')
+  local t2 = setupTable(0)
+  t2.zones[1].cards = {card('ER President Share')}
+  t2.env.onLoad(t.env.onSave()); tick(t2, 3)
+  check(#homeCalls(t2) == 0, 'a corporation launched before the load places nothing')
+  -- Not during the draft
+  local t3 = setupTable(4)
+  sharesOnCharters(t3); tick(t3)
+  t3.env.setDraftRunning({true})
+  moveShares(t3, 9, 1, 'GT President Share', 1); tick(t3, 3)
+  check(#homeCalls(t3) == 0, 'no launch during the draft')
+end
+
+do -- President change warning (5.24, 5.37)
+  local t = setupTable(4)
+  sharesOnCharters(t)
+  tick(t)
+  moveShares(t, 12, 1, 'PR President Share', 1)    -- Seat 1: 20%
+  moveShares(t, 12, 2, 'PR Share', 2)              -- Seat 2: 20%
+  tick(t)
+  check(warnings(t, 'more than the President') == 0, 'a tie keeps the President')
+  moveShares(t, 12, 2, 'PR Share', 1)              -- Seat 2: 30%
+  tick(t)
+  check(warnings(t, 'PR: Seat 2 holds 30%, more than the President, Seat 1 (20%). Swap the PR President certificate') == 1, 'warns who should be President')
+  check(t.env.gameLog[1]:find('PR: Seat 2 holds more than the President', 1, true) ~= nil, 'logged: ' .. t.env.gameLog[1])
+  tick(t, 3)
+  check(warnings(t, 'more than the President') == 1, 'warns once')
+  moveShares(t, 12, 3, 'PR Share', 4)              -- Seat 3: 40%
+  tick(t)
+  check(warnings(t, 'PR: Seat 3 holds 40%') == 1, 'warns again when another player holds the most')
+  -- The swap: certificate to Seat 3, two shares back to Seat 1
+  moveShares(t, 1, 3, 'PR President Share', 1)
+  moveShares(t, 3, 1, 'PR Share', 2)
+  tick(t, 3)
+  check(warnings(t, 'more than the President') == 2, 'no warning after the swap')
+  check(t.env.presidentSeat(12) == 3, 'Seat 3 is President')
+  -- Ties go clockwise from the President: Seat 1 and Seat 2 both pass Seat 3
+  local t2 = setupTable(4)
+  sharesOnCharters(t2); tick(t2)
+  moveShares(t2, 11, 3, 'NY President Share', 1)
+  moveShares(t2, 11, 1, 'NY Share', 3)
+  moveShares(t2, 11, 4, 'NY Share', 3)
+  tick(t2)
+  check(warnings(t2, 'NY: Seat 4 holds 30%') == 1, 'tie: the first seat clockwise from the President (Seat 4 before Seat 1)')
+end
+
 do -- limits: no warning after a load, during the draft, or before the game
   local t = setupTable(4)
   sharesOnCharters(t)
@@ -1732,6 +1802,21 @@ do -- the draft waits after the setup: Draft by hand makes the deck; the wait su
   check(env2.draft.waiting and world2.ui.draftStart.active == 'true' and world2.ui.draftStatus.active == 'true', 'loading shows Start draft again')
   env2.beginDraft()
   check(world2.draftStarted == 4 and #world2.groups == 1, 'Start draft after loading starts the 4 player draft')
+end
+
+do -- placeHomeToken: the first token goes on the home city, once
+  local world, env = setupWorld()
+  local pr = env.CORPORATIONS.PR
+  local token = world.objects[pr.tokens[1]]
+  token.position = vec(-38, 1, 20)     -- on the charter
+  env.placeHomeToken({'PR'})
+  check(math.abs(token.position.x - pr.home[1]) < 0.01 and math.abs(token.position.z - pr.home[2]) < 0.01 and token.position.y == env.MAP_Y, 'PR token on Homewood')
+  check(token.maxY >= env.CRUISE_Y, 'the token crosses above everything')
+  local moved = token.movedAt
+  env.placeHomeToken({'PR'})
+  check(token.movedAt == moved, 'a token already on the map stays')
+  env.placeHomeToken({'Nothing'})
+  check(true, 'unknown corporation ignored')
 end
 
 do -- setup with the automatic draft off: no draft, the log says how to draft by hand

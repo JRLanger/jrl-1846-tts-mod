@@ -103,8 +103,9 @@ and let JR test it live before the next.
    Seat boards show "Certificates n/limit" (right-aligned at x 1.33, measured live), red when over; a warning goes
    out once per crossing. A corporation with no shares on any board for
    `CLOSED_STABLE_TICKS` counts as closed. 2 players: 70%, 19 (16).
-4. President change warning (5.24, 5.37): a player holds more shares than
-   the president.
+4. Done (v0.26): President change warning (5.24, 5.37), Bank section 9c.
+   Also (JR's request): when a President certificate first stays on a seat,
+   Global `placeHomeToken` puts the corporation's first token on its home.
 5. Stock price reader: read each corporation's price token on the price track
    at the top of the map (measure the column positions live). Needed by 6-9.
 6. Automatic price moves (6.75 after payouts, 5.22 president sells, 5.52 end
@@ -112,7 +113,7 @@ and let JR test it live before the next.
 7. Operating order panel (4.2, 4.31): MS, Big 4, then corporations by price;
    OR1 in reverse order; ties top to bottom in a column.
 8. Launch a corporation (5.34): par $40-150, 2x into the treasury, IC gets its
-   par as a bonus (5.35), home token placed.
+   par as a bonus (5.35). The home token is already placed (item 4).
 9. Issue / redeem buttons (6.31, 6.32), at one column left / right.
 10. Phase changes (6.82, 9): detect the first train of a new phase leaving the
     board, announce its effects, remove the privates at phase III (not a Mail
