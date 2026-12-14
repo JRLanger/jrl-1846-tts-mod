@@ -72,7 +72,8 @@ Cada upload ganha uma tag no git (`v0.18`, `v0.22`…), para que qualquer versã
 | v0.18 | publicada em 2026-12-12 | tag `v0.18` |
 | v0.22 | publicada em 2026-12-12 | tag `v0.22` |
 | v0.23 | publicada em 2026-12-13 | tag `v0.23` |
-| v0.24 | em desenvolvimento | — |
+| v0.24 | publicada em 2026-12-13 | tag `v0.24` |
+| v0.25 | em desenvolvimento | — |
 
 ## Ideias futuras
 
