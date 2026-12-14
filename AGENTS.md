@@ -139,3 +139,8 @@ The rules are the same except:
   an independent; a bankruptcy sells shares without moving the price.
 
 The build uses the Steam Cloud URLs in build.py for the deck and Pork Production markers.
+
+Sharper tokens and markers: `HD_IMAGES` in build.py maps each 1024 px image in
+"JRL Mod/HD Images" to the old URLs it replaces. Fill in a URL only after JR
+uploads the file; empty URLs keep the old image. "Marker Remove IV.png" fixes
+the old backs that said "remove VI" (the markers go in phase IV).

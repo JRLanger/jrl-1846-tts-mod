@@ -267,6 +267,88 @@ PORK_FRONT_URL = 'https://steamusercontent-a.akamaihd.net/ugc/141144957938961082
 PRINTING_GUIDS = {'ae0418', 'ae0419', 'ae0420', 'ae0421'}
 
 
+# Sharper tokens and markers (1024 px), drawn from the 2021 rulebook's vector art.
+# The files are in "JRL Mod/HD Images" (outside the repo). Upload each one with the
+# TTS Cloud Manager and put its URL here; an empty URL keeps the old image.
+# file: (new URL, [old URLs in the base save it replaces])
+HD_IMAGES = {
+    'Marker Big 4 Front.png': ('', [
+        'http://cloud-3.steamusercontent.com/ugc/958592200489833672/1562C3F8404D3792D99660036D0D8395F6170859/',
+    ]),
+    'Marker MS Front.png': ('', [
+        'http://cloud-3.steamusercontent.com/ugc/958592200489842113/D663630CC1E92CBC6AA131169061AD951D3D8D77/',
+    ]),
+    'Marker Meatpack Front.png': ('', [
+        'http://cloud-3.steamusercontent.com/ugc/958592200489840487/C2EFF5A5C77A7B2F52DD034AF7CE7D2192A6310A/',
+    ]),
+    'Marker Phase Front.png': ('', [
+        'http://cloud-3.steamusercontent.com/ugc/958592200489855456/BCE80E598E4C2BAE98B667E14FD76A476A2E0DA3/',
+    ]),
+    'Marker Remove III.png': ('', [
+        'http://cloud-3.steamusercontent.com/ugc/958592200489834064/7A68E92FB735D293856DF6CE25E3695F9EBC0A70/',
+        'http://cloud-3.steamusercontent.com/ugc/958592200489842476/3308A4A5C74F6712E5B16B5AAFC8A1BA05826777/',
+    ]),
+    'Marker Remove IV.png': ('', [
+        'http://cloud-3.steamusercontent.com/ugc/958592200489840967/49DFD296279E8515661974EAB80DB5CC3779858E/',
+        'http://cloud-3.steamusercontent.com/ugc/958592200489862219/0E3E479AC7763877B78B2A028996FBEE8D38B3CC/',
+    ]),
+    'Marker Round Front.png': ('', [
+        'http://cloud-3.steamusercontent.com/ugc/958592200489858948/08C95F5A74CA95DEFCA0DF8518E3B43B508375A7/',
+    ]),
+    'Marker Steamboat 1 Front.png': ('', [
+        'http://cloud-3.steamusercontent.com/ugc/958592200489861719/75977A92ECF4FDE142A6514506A5F1A31BC41843/',
+    ]),
+    'Marker Steamboat 2 Back.png': ('', [
+        'http://cloud-3.steamusercontent.com/ugc/958592200489863997/F164CD33A3C7F4DF891D13BDF1D406C8F6A6350A/',
+    ]),
+    'Marker Steamboat 2 Front.png': ('', [
+        'http://cloud-3.steamusercontent.com/ugc/958592200489863511/0534FE42D3BEAE7260BA3CEC36185109C806A985/',
+    ]),
+    'Token BO.png': ('', [
+        'http://cloud-3.steamusercontent.com/ugc/958592200489866400/57EFE96AC5E25573EE331C3B96F87A21818398A9/',
+    ]),
+    'Token CO.png': ('', [
+        'http://cloud-3.steamusercontent.com/ugc/958592200489868409/2FB18D0EC4D50EDE4F3699AA62FC2FD58E19DFA3/',
+    ]),
+    'Token ER.png': ('', [
+        'http://cloud-3.steamusercontent.com/ugc/958592200489869484/A0976932276D71B60AEAEDBF2B9F62623C6F5B9D/',
+    ]),
+    'Token GT.png': ('', [
+        'http://cloud-3.steamusercontent.com/ugc/958592200489870631/09E7FF24CDFBC98CF1D25472656EF34AB3EFCCEF/',
+    ]),
+    'Token IC.png': ('', [
+        'http://cloud-3.steamusercontent.com/ugc/958592200489871814/6F555111F73C3330E1F370A051BFD8C49E487329/',
+    ]),
+    'Token NY.png': ('', [
+        'http://cloud-3.steamusercontent.com/ugc/958592200489872825/A1B4BDCDC4FC871E9D8ED30A8A1DE61405E80150/',
+    ]),
+    'Token PR.png': ('', [
+        'http://cloud-3.steamusercontent.com/ugc/958592200489873859/C9A03846589067257E690E5900D0C99D8E533E4F/',
+    ]),
+}
+
+
+def upgrade_images(save):
+    """Points every token and marker at its sharper image. Returns how many images it swapped."""
+    swap = {old: new for new, olds in HD_IMAGES.values() if new for old in olds}
+    swapped = 0
+
+    def walk(objects):
+        nonlocal swapped
+        for obj in objects:
+            image = obj.get('CustomImage')
+            if image:
+                for key in ('ImageURL', 'ImageSecondaryURL'):
+                    if image.get(key) in swap:
+                        image[key] = swap[image[key]]
+                        swapped += 1
+            walk(obj.get('ContainedObjects', []))
+
+    walk(save['ObjectStates'])
+    return swapped
+
+
+
 def add_second_printing(save, deck_url, pork_url):
     objects = save['ObjectStates']
     top = {obj['GUID']: obj for obj in objects}
@@ -370,6 +452,7 @@ def main():
 
     walk(save['ObjectStates'])
     add_second_printing(save, args.deck_url, args.pork_url)
+    sharper = upgrade_images(save)   # after the Pork markers: they share the Meat Packing back
     placed = layout.apply(save)
     hide_draft_cards_face_down(save)
     # Seat boards are locked: a stray key or click must not delete or drag one
@@ -385,7 +468,7 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(output)), exist_ok=True)
     with open(output, 'w', encoding='utf-8') as f:
         json.dump(save, f, indent=2, ensure_ascii=False)
-    print('Wrote', output, 'with', len(set(SCRIPTS)), 'object scripts,', named, 'named objects,', tokens, 'B&O tokens,', trains, 'trains and', placed, 'placed pieces')
+    print('Wrote', output, 'with', len(set(SCRIPTS)), 'object scripts,', named, 'named objects,', tokens, 'B&O tokens,', trains, 'trains,', placed, 'placed pieces and', sharper, 'sharper images')
 
 
 if __name__ == '__main__':
