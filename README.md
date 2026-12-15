@@ -116,6 +116,10 @@ O tabuleiro de cada assento mostra, acima das ações, a linha "Certificates 9/1
   - no fim da rodada de ações (5.52), na ordem dos preços: uma para a esquerda se tem ações na Stock Market, uma para a direita se os jogadores têm 100%;
   - quando o presidente vende ações na rodada de ações (5.22): uma para a esquerda por venda. Uma venda dura a vez do jogador: outras ações da mesma companhia arrastadas depois, uma a uma, são a mesma venda até outro assento mudar de ações, o vendedor comprar, a rodada acabar ou passar um minuto sem nada novo. O chat e o log dizem quem vendeu e quantas ações.
 - Uma ficha que entra numa coluna fica abaixo das que já estão lá (4.33); com a coluna cheia, empilha. O preço para em $550; em $0 o Bank avisa que a companhia fecha (5.26). Cada movimento diz o motivo no chat.
+- Numa OR, o painel OPERATING ORDER, à direita dos círculos de rodada, mostra quem opera e em que ordem (4.2, 4.31): Michigan Southern, Big 4 e as companhias por preço, da maior para a menor (na OR 1.1, da menor para a maior). No empate, de cima para baixo na coluna. O chat e o log dizem a ordem no começo de cada OR.
+  - Pagar dividendos ou usar WITHHOLD marca a companhia como "done", e o chat diz quem é a próxima. Um clique no nome marca ou desmarca à mão.
+  - Se um preço muda durante a OR, a ordem das que ainda não operaram muda junto.
+  - Ao encerrar a OR, o pedido de confirmação diz quem ainda não operou.
 
 ## Versões
 

@@ -2392,5 +2392,125 @@ do -- stopping the draft, and saving in the middle of one
   check(told, 'stop tells the players where their hands are')
 end
 
+-- The labels of the operating order panel, without the empty rows
+local function orderPanel(t)
+  local list = {}
+  for i = 1, 9 do
+    local b = button(t.map, 'orderRow' .. i)
+    if b.label ~= '' then table.insert(list, b.label) end
+  end
+  return table.concat(list, ',')
+end
+local function payZero(t, entity)
+  t.env.resetOperations(); t.env.buttonPressPayoutCompany(); t.env['entityButtonPress' .. entity]()
+  type(t, '0'); t.env.withholdDividends(nil, 'Red')
+end
+
+do -- operating order (4.2, 4.31, 4.32)
+  local t = setupTable(4)
+  for i, b in ipairs(t.map.buttons) do check(b.index == b.createdAs, 'map button ' .. i .. ' at its index') end
+  local ny = priceToken(t, 'NY', 100)
+  priceToken(t, 'PR', 112)
+  priceToken(t, 'C&O', 70, 1); priceToken(t, 'GT', 70, -1)
+  priceToken(t, 'ER', 0)                              -- closed
+  tick(t)      -- the first refresh only records where the cards are
+  table.insert(t.zones[1].cards, card('Michigan Southern'))
+  table.insert(t.zones[3].cards, card('Big 4'))
+  tick(t, 3)
+  check(t.env.independents[13].funded and t.env.independents[14].funded, 'both independents run')
+  check(orderPanel(t) == '' and button(t.map, 'orderTitle').label == '', 'no panel in a Stock Round, got ' .. orderPanel(t))
+  payZero(t, 12); tick(t, 3)                          -- PR falls to $100, below NY
+  check(#t.env.operated == 0, 'a payout in a Stock Round marks nothing')
+  check(table.concat(t.env.waitingToOperate(), ',') == '', 'nobody operates in a Stock Round')
+
+  -- OR 1.1: reverse price order, but ties still top to bottom
+  endRound(t)
+  check(orderPanel(t) == '> MS <,B4,C&O,GT,NY,PR', 'OR 1.1 in reverse order, got ' .. orderPanel(t))
+  check(button(t.map, 'orderTitle').label == 'OPERATING ORDER', 'the panel has a title')
+  check(button(t.map, 'orderRow1').width > 0 and button(t.map, 'orderRow7').width == 0, 'only used rows can be clicked')
+  check(button(t.map, 'orderRow3').color == t.env.gameEntities[7].color, 'a row has the company color')
+  check(warnings(t, 'OR 1.1 order:') == 0, 'not announced at once')
+  tick(t, 3)
+  check(warnings(t, 'OR 1.1 order:') == 0, 'not before the prices settle')
+  tick(t, 1)
+  check(warnings(t, 'OR 1.1 order: MS, B4, C&O, GT, NY, PR') == 1 and logHas(t, 'OR 1.1 order: MS, B4, C&O, GT, NY, PR'), 'then in the chat and the log')
+  tick(t, 8)
+  check(warnings(t, 'OR 1.1 order:') == 1, 'only once')
+
+  -- An independent's payout marks it
+  t.env.buttonPressPayoutCompany(); t.env.entityButtonPress14(); type(t, '40'); t.env.payHalfDividends(nil, 'Red')
+  check(orderPanel(t) == 'MS done,> B4 <,C&O,GT,NY,PR', 'MS operated, got ' .. orderPanel(t))
+  check(lastMessage(t) == 'Next to operate: B4', 'says who is next: ' .. lastMessage(t))
+  -- A click marks and unmarks
+  t.map.env.orderRow2Click()
+  check(orderPanel(t) == 'MS done,B4 done,> C&O <,GT,NY,PR', 'a click marks B4, got ' .. orderPanel(t))
+  t.map.env.orderRow1Click()
+  check(orderPanel(t) == 'B4 done,> MS <,C&O,GT,NY,PR', 'a click takes the mark away, got ' .. orderPanel(t))
+  t.map.env.orderRow2Click()
+  t.map.env.orderRow9Click()
+  check(#t.env.operated == 2, 'an empty row does nothing')
+
+  -- A corporation that operated is skipped, wherever its price goes (4.31)
+  payZero(t, 7); tick(t, 3)
+  check(orderPanel(t) == 'B4 done,MS done,C&O done,> GT <,NY,PR', 'C&O operated, got ' .. orderPanel(t))
+  check(warnings(t, 'Next to operate: GT, after C&O buys its trains') == 1, 'GT is next, after the trains')
+  payZero(t, 7)
+  check(#t.env.operated == 3, 'a second payout marks nothing more')
+  -- A price that moves during the OR changes the order of those waiting
+  moveToPrice(t, ny, 60); tick(t, 1)
+  check(orderPanel(t):find('> GT <,NY,PR', 1, true) ~= nil, 'the panel waits for the token to settle')
+  tick(t, 2)
+  check(orderPanel(t):find('> NY <,GT,PR', 1, true) ~= nil, 'NY now goes first, got ' .. orderPanel(t))
+  ny.held_by_color = 'Red'; tick(t, 3)
+  check(orderPanel(t):find('> NY <,GT,PR', 1, true) ~= nil, 'a token in a hand changes nothing')
+  ny.held_by_color = nil; tick(t, 3)
+
+  -- Ending the OR early names those waiting
+  t.env.nextRoundPressed({'Red'})
+  check(lastMessage(t):find('Not operated yet: NY, GT, PR', 1, true) ~= nil, 'the confirmation names them: ' .. lastMessage(t))
+
+  -- Saved and loaded
+  local saved = t.env.onSave()
+  check(#saved.operated == 3, 'the marks are saved')
+  local t2 = setupTable(0)
+  for _, o in ipairs(t.world.allObjects) do table.insert(t2.world.allObjects, o) end
+  t2.env.onLoad(saved); tick(t2, 1)
+  check(orderPanel(t2) == orderPanel(t), 'and loaded, got ' .. orderPanel(t2))
+  check(warnings(t2, 'order:') == 0, 'a load announces nothing')
+
+  t.env.nextRoundPressed({'Red'})
+  -- OR 1.2: highest price first, all marks gone
+  check(orderPanel(t) == '> MS <,B4,PR,GT,NY,C&O', 'OR 1.2 highest first, got ' .. orderPanel(t))
+  for _ = 1, 5 do t.map.env['orderRow' .. (#t.env.operated + 1) .. 'Click']() end
+  payZero(t, 7)
+  check(lastMessage(t):find('C&O: no payout', 1, true) ~= nil and warnings(t, 'C&O is the last to operate in OR 1.2') == 1, 'says when all have operated')
+  t.env.nextRoundPressed({'Red'})
+  check(lastMessage(t):find('Not operated', 1, true) == nil, 'nobody waiting, nothing to name')
+  t.env.nextRoundPressed({'Red'})
+  check(orderPanel(t) == '' and #t.env.operated == 0, 'the Stock Round clears the panel')
+
+  -- Phase III closes the independents
+  t.env.independents[13].status, t.env.independents[14].status = 'bought', 'closed'
+  endRound(t)
+  check(orderPanel(t):find('MS', 1, true) == nil and orderPanel(t):find('B4', 1, true) == nil, 'independents bought or closed do not operate, got ' .. orderPanel(t))
+  t.env.operated = {12}
+  t.env.newGame(3)
+  check(#t.env.operated == 0 and orderPanel(t) == '', 'a new game clears the order')
+end
+
+do -- the order waits for the 5.52 price moves
+  local t = setupTable(4)
+  endRound(t); endRound(t); endRound(t)
+  local ny = priceToken(t, 'NY', 100); priceToken(t, 'PR', 90)
+  tick(t, 3)
+  endRound(t)
+  tick(t, 2)
+  moveToPrice(t, ny, 80)       -- as a smooth move that lands a moment later
+  tick(t, 4)
+  check(warnings(t, 'OR 2.1 order:') == 0, 'the countdown restarts when a token moves')
+  tick(t, 2)
+  check(warnings(t, 'OR 2.1 order: PR, NY') == 1, 'announced with the new prices')
+end
+
 print(string.format('%d passed, %d failed', passed, failures))
 os.exit(failures == 0 and 0 or 1)

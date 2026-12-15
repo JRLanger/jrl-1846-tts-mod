@@ -13,7 +13,7 @@
 --   8. Game log
 --   9. Zones and share counting (9b holding and certificate limits,
 --      9c presidents, 9d share prices, 9e rounds, 9f price moves,
---      9g President sales)
+--      9g President sales, 9h operating order)
 --  10. New game
 --
 -- TODO Add scripted Train Limits
@@ -303,6 +303,7 @@ function onSave()
     gamePlayers = gamePlayers,
     currentRound = currentRound,
     roundSet = roundSet,
+    operated = operated,
     gameStarted = gameStarted,
     autoSetup = autoSetup,
     autoDraft = autoDraft,
@@ -331,6 +332,7 @@ function onLoad(saved_data)
     gamePlayers = loaded_data.gamePlayers
     currentRound = loaded_data.currentRound or 1
     roundSet = loaded_data.roundSet or 1
+    operated = loaded_data.operated or {}
     gameStarted = loaded_data.gameStarted ~= false  -- saves before v0.21 had a game going
     autoSetup = loaded_data.autoSetup ~= false
     autoDraft = loaded_data.autoDraft ~= false
@@ -350,6 +352,7 @@ function onLoad(saved_data)
     updateTreasuryLabels()
     updateLog()
     pushRoundButton()
+    pushOperatingOrder()
   end, 1)
   Wait.time(refresh, REFRESH_INTERVAL, -1)
 end
@@ -364,6 +367,7 @@ function refresh()
   end
   checkPrices()
   checkPresidentSales()
+  checkOperatingOrder()
   payoutTooltipUpdate()
   privateIncomeTooltipUpdate()
 end
@@ -658,6 +662,7 @@ function payDividends(kind, playerColor)
   incomePaid = false
   resetOperations()
   payoutTooltipUpdate()
+  markOperated(company)
   payoutPriceMove(company, math.floor(perShare * 10 + 0.5))   -- a whole number, also in Lua 5.3+
 end
 
@@ -692,6 +697,7 @@ function payIndependent(independent, kind, runValue, playerColor)
   incomePaid = false
   resetOperations()
   payoutTooltipUpdate()
+  markOperated(independent)
 end
 
 ----------------------------------------------------------------------------
@@ -1444,6 +1450,7 @@ sharePrices = {}       -- sharePrices[company] = {price, column, row} from the l
 priceTokens = {}       -- priceTokens[company] = {column, x, y, z, object}: its token on the track
 local priceTracking = nil   -- {seen = {}, stable = {}, confirmed = {}} columns per company
 local priceDoubleWarned = {}
+pricesSettled = true   -- false while a price token is held, doubled or still moving
 
 -- The track column (1 to #PRICE_TRACK) under a position, or nil off the track
 function priceColumn(position)
@@ -1537,6 +1544,7 @@ function checkPrices()
   priceTracking = priceTracking or {seen = {}, stable = {}, confirmed = {}}
   local t = priceTracking
   local isDoubled = {}
+  pricesSettled = #doubled == 0 and next(held) == nil
   for _, company in ipairs(doubled) do isDoubled[company] = true end
   for company = FIRST_COMPANY, LAST_COMPANY do
     local column = sharePrices[company] and sharePrices[company].column or nil
@@ -1563,6 +1571,7 @@ function checkPrices()
           printToAll(text, {1, 1, 1})
         end
       end
+      if t.seen[company] ~= t.confirmed[company] then pricesSettled = false end
     end
   end
   local warned = {}
@@ -1630,7 +1639,10 @@ function nextRoundPressed(parameters)
   if not roundConfirming then
     roundConfirming = true
     pushRoundButton()
-    warn('Click again to end ' .. roundName(), playerColor)
+    local text = 'Click again to end ' .. roundName()
+    local waiting = waitingToOperate()
+    if #waiting > 0 then text = text .. '. Not operated yet: ' .. entityNames(waiting) end
+    warn(text, playerColor)
     Wait.time(function()
       if roundConfirming then
         roundConfirming = false
@@ -1666,6 +1678,9 @@ function advanceRound()
   broadcastToAll(line, {1, 1, 1})
   Global.call('moveRoundMarker', {currentRound})
   pushRoundButton()
+  operated = {}
+  orderAnnounceTicks = currentRound > 1 and ORDER_ANNOUNCE_TICKS or nil
+  pushOperatingOrder()
 end
 
 ----------------------------------------------------------------------------
@@ -1873,6 +1888,138 @@ function checkPresidentSales()
 end
 
 ----------------------------------------------------------------------------
+-- 9h. Operating order (rules 4.2, 4.31, 4.32)
+--
+-- In an OR the Michigan Southern operates, then the Big 4, then the
+-- corporations by share price, highest first; the first OR of the game runs
+-- them lowest first. Ties go top to bottom in a column, both ways. The order
+-- is worked out again as prices move: the next corporation is always picked
+-- among those that have not operated. A payout (also a WITHHOLD) marks a
+-- company as operated; a click on its name in the panel on the map (Map.lua)
+-- marks or unmarks it by hand.
+----------------------------------------------------------------------------
+
+OPERATING_INDEPENDENTS = {14, 13}   -- Michigan Southern, then Big 4 (4.2 B)
+ORDER_ANNOUNCE_TICKS = 4            -- settled refreshes before the order is announced
+
+operated = {}              -- companies that operated in this OR, in that order
+orderAnnounceTicks = nil   -- counts down to the announcement at the start of an OR
+local lastOrderPushed = nil
+
+function entityNames(list)
+  local names = {}
+  for _, entity in ipairs(list) do table.insert(names, gameEntities[entity].name) end
+  return table.concat(names, ', ')
+end
+
+-- Companies still to operate in this OR, next one first
+function waitingToOperate()
+  local list, done = {}, {}
+  if not gameStarted or draftRunning or currentRound == 1 then return list end
+  for _, company in ipairs(operated) do done[company] = true end
+  for _, independent in ipairs(OPERATING_INDEPENDENTS) do
+    local state = independents[independent]
+    if state ~= nil and state.funded and state.status == 'open' and not done[independent] then
+      table.insert(list, independent)
+    end
+  end
+  local corporations = {}
+  for _, company in ipairs(priceOrder()) do
+    if not done[company] and sharePrice(company) > 0 then table.insert(corporations, company) end
+  end
+  if roundSet == 1 and currentRound == 2 then
+    table.sort(corporations, function(a, b)
+      local pa, pb = sharePrices[a], sharePrices[b]
+      if pa.column ~= pb.column then return pa.column < pb.column end
+      return pa.row < pb.row
+    end)
+  end
+  for _, company in ipairs(corporations) do table.insert(list, company) end
+  return list
+end
+
+-- The rows of the panel: those that operated, then those waiting
+function operatingOrderRows()
+  local rows = {}
+  if not gameStarted or currentRound == 1 then return rows end
+  for _, company in ipairs(operated) do table.insert(rows, {company = company, state = 'done'}) end
+  for i, company in ipairs(waitingToOperate()) do
+    table.insert(rows, {company = company, state = i == 1 and 'next' or 'waiting'})
+  end
+  for _, row in ipairs(rows) do
+    local entity = gameEntities[row.company]
+    row.name, row.color, row.font_color = entity.name, entity.color, entity.font_color
+  end
+  return rows
+end
+
+-- Sends the panel to the map
+function pushOperatingOrder()
+  local rows = operatingOrderRows()
+  lastOrderPushed = orderKey(rows)
+  local map = getObjectFromGUID(MAP)
+  if map ~= nil then map.call('setOperatingOrder', rows) end
+end
+
+function orderKey(rows)
+  local key = {}
+  for _, row in ipairs(rows) do table.insert(key, row.company .. row.state) end
+  return table.concat(key, ',')
+end
+
+-- Each refresh: redraw the panel when the order changed, and announce the
+-- order of a new OR once the price tokens have settled (5.52 moves them)
+function checkOperatingOrder()
+  if not gameStarted or not pricesSettled then
+    if orderAnnounceTicks ~= nil then orderAnnounceTicks = ORDER_ANNOUNCE_TICKS end
+    return
+  end
+  if orderKey(operatingOrderRows()) ~= lastOrderPushed then pushOperatingOrder() end
+  if orderAnnounceTicks == nil then return end
+  orderAnnounceTicks = orderAnnounceTicks - 1
+  if orderAnnounceTicks > 0 then return end
+  orderAnnounceTicks = nil
+  local waiting = waitingToOperate()
+  if #waiting == 0 then return end
+  local text = roundName() .. ' order: ' .. entityNames(waiting)
+  insertToLog(text)
+  broadcastToAll(text, {1, 1, 1})
+end
+
+-- A company paid out or withheld: it operated. Says who is next.
+function markOperated(company)
+  if currentRound == 1 then return end
+  for _, other in ipairs(operated) do
+    if other == company then return end
+  end
+  table.insert(operated, company)
+  pushOperatingOrder()
+  local waiting = waitingToOperate()
+  local name = gameEntities[company].name
+  local after = isIndependent(company) and '' or ', after ' .. name .. ' buys its trains'
+  if #waiting > 0 then
+    broadcastToAll('Next to operate: ' .. gameEntities[waiting[1]].name .. after, {1, 1, 1})
+  else
+    broadcastToAll(name .. ' is the last to operate in ' .. roundName(), {1, 1, 1})
+  end
+end
+
+-- A click on a row of the panel marks the company as operated, or takes the
+-- mark away. parameters: {row}
+function orderRowPressed(parameters)
+  local row = operatingOrderRows()[parameters[1]]
+  if row == nil then return end
+  if row.state ~= 'done' then
+    markOperated(row.company)
+    return
+  end
+  for i, company in ipairs(operated) do
+    if company == row.company then table.remove(operated, i) break end
+  end
+  pushOperatingOrder()
+end
+
+----------------------------------------------------------------------------
 -- 10. New game
 ----------------------------------------------------------------------------
 
@@ -2026,9 +2173,12 @@ function newGame(playerCount)
   incomePaid = false
   currentRound, roundSet = 1, 1
   roundConfirming = false
+  operated = {}
+  orderAnnounceTicks = nil
   saleTracking = nil
   if not firstGame then Global.call('moveRoundMarker', {currentRound}) end
   pushRoundButton()
+  pushOperatingOrder()
   resetOperations()
   updateTreasuryLabels()
   -- The first game on this table also sets up the pieces (Global.lua)

@@ -130,9 +130,13 @@ and let JR test it live before the next.
    cap. Section 9g: a President's sale in a Stock Round moves one left (5.22),
    once per turn: it ends when another seat's shares change, the seller
    buys, the round ends, or after `SALE_TIMEOUT_TICKS` with nothing new.
-7. Operating order panel (4.2, 4.31): MS, Big 4, then corporations by price;
-   OR1 in reverse order; ties top to bottom in a column. Use `priceOrder`
-   and `currentRound`/`roundSet` (the first OR of the game is OR 1.1).
+7. Done (v0.26): operating order panel (4.2, 4.31). Bank section 9h works out
+   the order (`waitingToOperate`: MS, Big 4, corporations by price; OR 1.1
+   lowest first; ties top to bottom) again after each price change, among the
+   companies not in `operated` (saved). A payout or WITHHOLD marks a company;
+   a click on its row marks or unmarks it. Map.lua draws the rows right of the
+   round circles (position checked live). The order of a new OR is announced
+   once the price tokens settle (`pricesSettled`).
 8. Launch a corporation (5.34): par $40-150, 2x into the treasury, IC gets its
    par as a bonus (5.35). The home token is already placed (item 4).
 9. Issue / redeem buttons (6.31, 6.32), at one column left / right.
