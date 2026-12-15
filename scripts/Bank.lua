@@ -44,13 +44,18 @@ OWNER_STABLE_TICKS = 2
 REFRESH_INTERVAL = 0.5 -- seconds between share counts, zone moves and tooltip updates
 MAX_DIGITS = 5         -- longest value the keypad accepts
 
-LIGHT_GREY = {230/255, 230/255, 230/255}
 BLACK = {0, 0, 0}
-GOLD = {0.85, 0.6, 0}                 -- frame of the selected seat or company
-PALE, PALE_TEXT = {0.93, 0.91, 0.87}, {0.5, 0.5, 0.5}   -- a payment that is not possible now
-CREAM = {0.97, 0.95, 0.91}            -- behind the log, over the board's drawing
-CONFIRM_RED = {170/255, 0, 0}
 WHITE = {1, 1, 1}
+-- The Bank's look: parchment, ink and gold, like the map. Button labels take
+-- BBCode: [b]bold[/b] and [RRGGBB]color[-].
+INK = {0.15, 0.12, 0.09}              -- text, and the header band
+TAN = {0.89, 0.84, 0.74}              -- a button that works
+PALE, PALE_TEXT = {0.94, 0.91, 0.84}, {0.5, 0.45, 0.38}   -- a payment that is not possible now
+CREAM = {0.97, 0.95, 0.91}            -- panels under the text
+VEIL = {0.97, 0.95, 0.91, 0.7}        -- fades the drawing on the board to a watermark
+GOLD = {0.85, 0.6, 0}                 -- the selected seat or company
+CONFIRM_RED = {170/255, 0, 0}
+UP_GREEN, DOWN_RED, MUTED = '1E6B2E', 'A01818', '8A7A60'   -- BBCode colors
 
 gameEntities = {
   [1]  = {name = 'Seat 1', treasury = 0, board = 'dbf0d5', zone = '1bcaf0', color = WHITE, font_color = BLACK},
@@ -144,8 +149,8 @@ local function addButton(name, parameters)
     width = 0,
     height = 0,
     font_size = 150,
-    color = LIGHT_GREY,
-    font_color = BLACK,
+    color = TAN,
+    font_color = INK,
     scale = {0.28, 0.28, 0.28},
   }
   for key, value in pairs(parameters) do button[key] = value end
@@ -153,83 +158,109 @@ local function addButton(name, parameters)
   table.insert(buttonOrder, name)
 end
 
--- The gold frame of the selected seat or company: a larger button just under it
-addButton('selectionFrame', {position = {0, 0.09, 0}, color = GOLD})
+-- A flat panel: a button that does nothing and does not react to the mouse
+local function addPanel(name, position, width, height, color)
+  addButton(name, {position = position, width = width, height = height, color = color, hover_color = color, press_color = color})
+end
 
--- Seats, companies and independents: a 5 x 3 grid with each treasury
+-- TTS draws a button 0.00058 wide on the board per unit of width. The content runs from
+-- x -1.39 to 1.39, in two columns: the keypad and the payments.
+addPanel('veil', {0, 0.08, 0.105}, 4960, 7480, VEIL)
+addPanel('header', {0, 0.08, -2.178}, 4960, 345, INK)
+addButton('bankLabel', {label = '[b]THE BANK[/b]', position = {-1.0, 0.1, -2.178}, font_size = 220, font_color = WHITE})
+addButton('bankTreasuryLabel', {label = '$', position = {1.1, 0.1, -2.178}, font_size = 250, font_color = WHITE})
+
+-- The gold frame of the selected seat or company: a larger button just under it
+addButton('selectionFrame', {position = {0, 0.09, 0}, color = GOLD, hover_color = GOLD, press_color = GOLD})
+
+-- Two rows of seven with each treasury: the seats, Big 4 and Michigan
+-- Southern, then the corporations
 local function entityPosition(entity, y)
-  return {-1.14 + 0.57 * ((entity - 1) % 5), y, -1.86 + 0.33 * math.floor((entity - 1) / 5)}
+  local row, column = 0, entity - FIRST_SEAT
+  if isCompany(entity) then
+    row, column = 1, entity - FIRST_COMPANY
+  elseif isIndependent(entity) then
+    column = LAST_SEAT + entity - FIRST_PRIVATE
+  end
+  return {-1.206 + 0.402 * column, y, -1.84 + 0.335 * row}
 end
 for entity = FIRST_SEAT, LAST_PRIVATE do
   local data = gameEntities[entity]
   addButton('entityButton' .. entity, {
     label = data.name, click_function = 'entityButtonPress' .. entity, position = entityPosition(entity, 0.1),
-    width = 920, height = 480, font_size = 185,
-    color = isCompany(entity) and data.color or LIGHT_GREY, font_color = data.font_color,
+    width = 640, height = 510, font_size = 180,
+    color = isCompany(entity) and data.color or TAN, font_color = isCompany(entity) and data.font_color or INK,
     tooltip = 'Select ' .. data.name,
   })
   -- click_function can't pass parameters, so each entity gets its own function
   _G['entityButtonPress' .. entity] = function(obj, playerColor) selectEntity(entity, playerColor) end
 end
 
--- Who is selected, the amount and the keypad
-addButton('selectedLabel', {position = {0, 0.1, -0.9}, font_size = 210})
-addButton('operationValueLabel', {label = '$', position = {-0.97, 0.1, -0.62}, width = 1330, height = 400, font_size = 250, color = WHITE})
+-- A band in the colors of the selected company: whose payments are below
+addPanel('selectedLabel', {0, 0.1, -1.16}, 4795, 420, PALE)
+buttonParameters.selectedLabel.font_size = 230
+
+-- The amount and the keypad
+addPanel('operationValueLabel', {-0.975, 0.1, -0.85}, 1434, 440, WHITE)
+buttonParameters.operationValueLabel.label = '$'
+buttonParameters.operationValueLabel.font_size = 300
 for digit = 1, 9 do
   local column, row = (digit - 1) % 3, math.floor((digit - 1) / 3)
   addButton('b' .. digit, {
     label = tostring(digit), click_function = 'keypadButtonPress' .. digit,
-    position = {-1.24 + 0.27 * column, 0.1, 0.19 - 0.27 * row},
-    width = 410, height = 410, font_size = 300,
+    position = {-1.265 + 0.29 * column, 0.1, 0.005 - 0.285 * row},
+    width = 435, height = 440, font_size = 280,
   })
 end
-addButton('b0', {label = '0', click_function = 'keypadButtonPress0', position = {-1.24, 0.1, 0.46}, width = 410, height = 410, font_size = 300})
-addButton('bdelete', {label = 'DEL', click_function = 'keypadBackspace', position = {-0.97, 0.1, 0.46}, width = 410, height = 410, tooltip = 'Delete the last digit'})
-addButton('bclear', {label = 'CLR', click_function = 'clearPressed', position = {-0.7, 0.1, 0.46}, width = 410, height = 410, tooltip = 'Clear the amount. Click again to clear the selection'})
+addButton('b0', {label = '0', click_function = 'keypadButtonPress0', position = {-1.265, 0.1, 0.29}, width = 435, height = 440, font_size = 280})
+addButton('bdelete', {label = 'DEL', click_function = 'keypadBackspace', position = {-0.975, 0.1, 0.29}, width = 435, height = 440, tooltip = 'Delete the last digit'})
+addButton('bclear', {label = 'CLR', click_function = 'clearPressed', position = {-0.685, 0.1, 0.29}, width = 435, height = 440, tooltip = 'Clear the amount. Click again to clear the selection'})
 for digit = 0, 9 do
   _G['keypadButtonPress' .. digit] = function() numberPressed(tostring(digit)) end
 end
 
 -- Payments of the selected seat or company (section 5 writes their text)
-addButton('payFullButton', {click_function = 'payFullDividends', position = {0.46, 0.1, -0.62}, width = 3230, height = 400, font_size = 155})
-addButton('payHalfButton', {click_function = 'payHalfDividends', position = {0.46, 0.1, -0.35}, width = 3230, height = 400, font_size = 155})
-addButton('WithholdButton', {click_function = 'withholdDividends', position = {0.46, 0.1, -0.08}, width = 3230, height = 400, font_size = 155})
-addButton('paysBankButton', {label = 'PAYS\nTHE BANK', click_function = 'paysBank', position = {-0.145, 0.1, 0.325}, width = 1000, height = 850, font_size = 170})
-addButton('getsButton', {label = 'GETS\nFROM BANK', click_function = 'getsFromBank', position = {0.46, 0.1, 0.325}, width = 1000, height = 850, font_size = 170})
-addButton('paysAnotherButton', {label = 'PAYS\nANOTHER', click_function = 'paysAnother', position = {1.065, 0.1, 0.325}, width = 1000, height = 850, font_size = 170})
-
-addButton('bankLabel', {label = 'The Bank', position = {-0.45, 0.1, -2.2}, font_size = 250, alignment = 2})
-addButton('bankTreasuryLabel', {label = '$', position = {1.2, 0.1, -2.2}, font_size = 250, alignment = 2})
+PAYMENT_WIDTH, PAYMENT_HEIGHT = 3241, 440
+addButton('payFullButton', {click_function = 'payFullDividends', position = {0.45, 0.1, -0.85}, width = PAYMENT_WIDTH, height = PAYMENT_HEIGHT, font_size = 165})
+addButton('payHalfButton', {click_function = 'payHalfDividends', position = {0.45, 0.1, -0.565}, width = PAYMENT_WIDTH, height = PAYMENT_HEIGHT, font_size = 165})
+addButton('WithholdButton', {click_function = 'withholdDividends', position = {0.45, 0.1, -0.28}, width = PAYMENT_WIDTH, height = PAYMENT_HEIGHT, font_size = 165})
+addButton('paysBankButton', {label = '[b]PAYS[/b]\nTHE BANK', click_function = 'paysBank', position = {-0.19, 0.1, 0.1475}, width = 1030, height = 930, font_size = 180})
+addButton('getsButton', {label = '[b]GETS[/b]\nFROM BANK', click_function = 'getsFromBank', position = {0.45, 0.1, 0.1475}, width = 1030, height = 930, font_size = 180})
+addButton('paysAnotherButton', {label = '[b]PAYS[/b]\nANOTHER', click_function = 'paysAnother', position = {1.09, 0.1, 0.1475}, width = 1030, height = 930, font_size = 180})
 
 -- Game log
-addButton('gameLogLabel', {position = {0, 0.1, 1.17}, width = 4800, height = 1750, font_size = 180, alignment = 2, color = CREAM})
-addButton('nextLogPageButton', {label = '>', click_function = 'nextLogPage', position = {0.27, 0.1, 1.77}, width = 200, height = 200, font_size = 200, color = {230/255, 230/255, 230/255, 0}})
-addButton('prevLogPageButton', {label = '<', click_function = 'prevLogPage', position = {-0.27, 0.1, 1.77}, width = 200, height = 200, font_size = 200, color = {230/255, 230/255, 230/255, 0}})
-addButton('nextLogPageLabel', {label = '>', position = {0.27, 0.1, 1.77}, font_size = 200})
-addButton('prevLogPageLabel', {label = '<', position = {-0.27, 0.1, 1.77}, font_size = 200})
-addButton('logPageLabel', {position = {0, 0.1, 1.77}})
+addButton('logTitle', {label = '[b]LOG[/b]', position = {-1.28, 0.1, 0.6}, font_size = 170})
+addButton('nextLogPageButton', {label = '>', click_function = 'nextLogPage', position = {1.3, 0.1, 0.6}, font_size = 200, color = {1, 1, 1, 0}})
+addButton('prevLogPageButton', {label = '<', click_function = 'prevLogPage', position = {0.84, 0.1, 0.6}, font_size = 200, color = {1, 1, 1, 0}})
+addButton('nextLogPageLabel', {label = '>', position = {1.3, 0.1, 0.6}, font_size = 200})
+addButton('prevLogPageLabel', {label = '<', position = {0.84, 0.1, 0.6}, font_size = 200})
+addButton('logPageLabel', {position = {1.07, 0.1, 0.6}})
+addPanel('gameLogLabel', {0, 0.1, 1.2}, 4795, 1720, CREAM)
+buttonParameters.gameLogLabel.font_size, buttonParameters.gameLogLabel.alignment = 175, 2
 
 -- The bottom of the board: PRIVATE INCOME and NEW GAME during a game. The
 -- rest shows before a game and after a click on NEW GAME (section 10).
-addButton('privateIncomeButton', {click_function = 'buttonPressPrivateIncome', position = {-0.5, 0.1, 2.08}, width = 3100, height = 400})
-addButton('newGameButton', {click_function = 'buttonPressNewGame', position = {0.93, 0.1, 2.08}, font_size = 150,
+FOOTER_Z, FOOTER_TOP_Z, FOOTER_LOW_Z = 2.0, 1.86, 2.12
+addButton('privateIncomeButton', {click_function = 'buttonPressPrivateIncome', position = {-0.42, 0.1, FOOTER_Z}, font_size = 170})
+addButton('newGameButton', {click_function = 'buttonPressNewGame', position = {0.99, 0.1, FOOTER_Z}, font_size = 170,
   tooltip = 'Start a new game: asks for the number of players'})
-addButton('newGameLabel', {position = {0, 0.1, 1.93}, font_size = 180})
+addButton('newGameLabel', {position = {0, 0.1, FOOTER_TOP_Z}, font_size = 180})
 for playerCount = 2, 5 do
-  addButton('buttonPressNewGame' .. playerCount, {click_function = 'buttonPressNewGame' .. playerCount, position = {0, 0.1, 2.16}, font_size = 200})
+  addButton('buttonPressNewGame' .. playerCount, {click_function = 'buttonPressNewGame' .. playerCount, position = {0, 0.1, FOOTER_LOW_Z}, font_size = 180})
   _G['buttonPressNewGame' .. playerCount] = function() askNewGame(playerCount) end
 end
-addButton('autoSetupButton', {click_function = 'toggleAutoSetup', position = {0.93, 0.1, 1.93}, font_size = 130,
+addButton('autoSetupButton', {click_function = 'toggleAutoSetup', position = {1.04, 0.1, FOOTER_TOP_Z}, font_size = 130,
   tooltip = 'Click to switch. ON: the table is set up for the number of players. OFF: only the money; set up the table by hand or with house rules'})
-addButton('autoDraftButton', {click_function = 'toggleAutoDraft', position = {0.31, 0.1, 1.93}, font_size = 130,
+addButton('autoDraftButton', {click_function = 'toggleAutoDraft', position = {0.35, 0.1, FOOTER_TOP_Z}, font_size = 130,
   tooltip = 'Click to switch. ON: the private draft runs by itself after the setup (3 to 5 players). OFF: draft the privates by hand'})
-addButton('confirmNewGameYes', {click_function = 'confirmNewGame', position = {-0.62, 0.1, 2.16}, font_size = 200, color = CONFIRM_RED, font_color = WHITE})
-addButton('confirmNewGameNo', {click_function = 'cancelNewGame', position = {0.62, 0.1, 2.16}, font_size = 200})
+addButton('confirmNewGameYes', {click_function = 'confirmNewGame', position = {-0.7, 0.1, FOOTER_LOW_Z}, font_size = 200, color = CONFIRM_RED, font_color = WHITE})
+addButton('confirmNewGameNo', {click_function = 'cancelNewGame', position = {0.7, 0.1, FOOTER_LOW_Z}, font_size = 200})
 
 -- Buttons that work before the game is set up. TTS buttons have no disabled
 -- state, so the others are shown disabled: no size (no background, no clicks)
 -- and grey text. buttonParameters keeps their real look for later.
 local ALWAYS_ON = {
+  veil = true, header = true, logTitle = true,
   bankLabel = true, bankTreasuryLabel = true, gameLogLabel = true, logPageLabel = true,
   nextLogPageButton = true, prevLogPageButton = true, nextLogPageLabel = true, prevLogPageLabel = true,
   newGameLabel = true, newGameButton = true, confirmNewGameYes = true, confirmNewGameNo = true, autoSetupButton = true, autoDraftButton = true,
@@ -395,7 +426,7 @@ function updateTreasuryLabels()
     local board = getObjectFromGUID(data.board)
     if board ~= nil then board.call('updateTreasury', {data.treasury}) end
     local inGame = gameStarted and not removedEntities[entity]
-    setBankButton('entityButton' .. entity, {label = data.name .. (inGame and '\n' .. money(data.treasury) or '')})
+    setBankButton('entityButton' .. entity, {label = inGame and '[b]' .. data.name .. '[/b]\n' .. money(data.treasury) or data.name})
   end
   setBankButton('bankTreasuryLabel', {label = money(gameEntities[BANK].treasury)})
   updatePayments()
@@ -487,13 +518,14 @@ function clearPressed()
   operationValueClear()
 end
 
--- What a corporation's payout does to its price: 'price to $112', or '' with no token
+-- What a corporation's payout does to its price, or '' with no token
 local function pricePreview(company, payout)
   local now = sharePrices[company]
   if now == nil then return '' end
   local column = math.max(1, math.min(#PRICE_TRACK, now.column + priceStepsForPayout(payout, now.price)))
   if column == now.column then return ', price stays $' .. now.price end
-  return ', price to $' .. PRICE_TRACK[column]
+  local up = column > now.column
+  return ', [' .. (up and UP_GREEN or DOWN_RED) .. ']price ' .. (up and 'up' or 'down') .. ' to $' .. PRICE_TRACK[column] .. '[-]'
 end
 
 -- Why the selected company cannot pay out the typed run, or nil
@@ -536,8 +568,8 @@ local HIDDEN = {label = '', tooltip = '', width = 0, height = 0}
 
 local function showPayment(name, title, result, problem)
   setBankButton(name, {
-    label = title .. '\n' .. (problem or result), width = 3230, height = 400,
-    color = problem and PALE or LIGHT_GREY, font_color = problem and PALE_TEXT or BLACK,
+    label = '[b]' .. title .. '[/b]\n' .. (problem or result), width = PAYMENT_WIDTH, height = PAYMENT_HEIGHT,
+    color = problem and PALE or TAN, font_color = problem and PALE_TEXT or INK,
   })
 end
 
@@ -589,13 +621,16 @@ end
 -- each refresh (shares and prices move); only edits what changed.
 function updatePayments()
   local amount = getOperationValue()
-  local text = 'Click a seat or a company'
+  local text, band, bandText = 'Click a seat or a company', PALE, PALE_TEXT
   if selected ~= nil then
     local data = gameEntities[selected]
-    text = data.name .. '  ' .. money(data.treasury)
-    if sharePrice(selected) ~= nil then text = text .. '  -  share price $' .. sharePrice(selected) end
-    if pickingReceiver then text = data.name .. ' pays ' .. money(amount or 0) .. ' to: click who receives' end
-    setBankButton('selectionFrame', {width = 1010, height = 570})
+    text = '[b]' .. data.name .. '[/b]   ' .. money(data.treasury)
+    band, bandText = buttonParameters['entityButton' .. selected].color, buttonParameters['entityButton' .. selected].font_color
+    if sharePrice(selected) ~= nil then text = text .. '   share price $' .. sharePrice(selected) end
+    if pickingReceiver then
+      text, band, bandText = '[b]' .. data.name .. '[/b] pays ' .. money(amount or 0) .. ' to: click who receives', GOLD, INK
+    end
+    setBankButton('selectionFrame', {width = 715, height = 585})
     if framed ~= selected then
       framed = selected
       editBankButton('selectionFrame', {position = entityPosition(selected, 0.09)})
@@ -603,18 +638,18 @@ function updatePayments()
   else
     setBankButton('selectionFrame', {width = 0, height = 0})
   end
-  setBankButton('selectedLabel', {label = text})
+  setBankButton('selectedLabel', {label = text, color = band, hover_color = band, press_color = band, font_color = bandText})
   updateDividendButtons()
   local ready = selected ~= nil and amount ~= nil
   local canPay = ready and gameEntities[selected].treasury >= amount
   local function look(possible)
-    return {color = possible and LIGHT_GREY or PALE, font_color = possible and BLACK or PALE_TEXT}
+    return {color = possible and TAN or PALE, font_color = possible and INK or PALE_TEXT}
   end
   setBankButton('paysBankButton', look(canPay))
   setBankButton('getsButton', look(ready))
   local another = look(canPay)
-  another.label = 'PAYS\nANOTHER'
-  if pickingReceiver then another = {label = 'CANCEL', color = GOLD, font_color = BLACK} end
+  another.label = '[b]PAYS[/b]\nANOTHER'
+  if pickingReceiver then another = {label = '[b]CANCEL[/b]', color = GOLD, font_color = INK} end
   setBankButton('paysAnotherButton', another)
 end
 
@@ -1054,7 +1089,7 @@ local function showIncomeButton(confirm)
   if confirm then
     editBankButton('privateIncomeButton', {label = 'PAY INCOME AGAIN?', color = {170/255, 0, 0}, font_color = WHITE})
   else
-    editBankButton('privateIncomeButton', {label = 'PRIVATE INCOME', color = LIGHT_GREY, font_color = BLACK})
+    editBankButton('privateIncomeButton', {label = 'PRIVATE INCOME', color = TAN, font_color = INK})
   end
 end
 
@@ -1119,7 +1154,7 @@ end
 -- 8. Game log
 ----------------------------------------------------------------------------
 
-LOG_LINES_PER_PAGE = 8
+LOG_LINES_PER_PAGE = 9
 logPage = 1
 
 function nextLogPage() updateLog(logPage + 1) end
@@ -1135,12 +1170,14 @@ end
 local function setLogArrow(buttonName, labelName, enabled)
   local size = enabled and 200 or 0
   editBankButton(buttonName, {width = size, height = size})
-  editBankButton(labelName, {font_color = enabled and BLACK or {128/255, 128/255, 128/255}})
+  editBankButton(labelName, {font_color = enabled and INK or {128/255, 128/255, 128/255}})
 end
 
 -- A longer line would spill off the Bank: entries wrap, continuation indented
 LOG_LINE_WIDTH = 56
 LOG_INDENT = '      '
+NBSP = ' '   -- a space that counts for the width of a line
+LOG_RULER = 106      -- NBSPs as wide as the panel
 
 -- Splits one log entry into display lines of at most LOG_LINE_WIDTH characters
 function wrapLogEntry(entry)
@@ -1184,8 +1221,13 @@ function updateLog(pageToShow)
 
   editBankButton('logPageLabel', {label = logPage .. ' / ' .. totalPages})
   local text = ''
-  -- Always a full page of lines, so the text stays in place
-  for i = 1, LOG_LINES_PER_PAGE do text = text .. (pages[logPage][i] or ' ') .. (i < LOG_LINES_PER_PAGE and '\n' or '') end
+  -- Always a full page of lines, with an invisible widest line at the end:
+  -- the label is centred on its text, and this keeps the text in place
+  for i = 1, LOG_LINES_PER_PAGE do
+    local line = pages[logPage][i] or ' '
+    text = text .. line:gsub('^(%d+) %- ', '[' .. MUTED .. ']%1[-]  ') .. '\n'
+  end
+  text = text .. string.rep(NBSP, LOG_RULER)
   editBankButton('gameLogLabel', {label = text})
 end
 
@@ -2173,26 +2215,26 @@ function showNewGameArea()
   end
   local playing = gameStarted and not asking and not choosing
   incomeConfirming = false
-  show('privateIncomeButton', playing, 'PRIVATE INCOME', {width = 3100, color = LIGHT_GREY, font_color = BLACK})
-  show('newGameButton', playing, 'NEW GAME', {width = 1600})
+  show('privateIncomeButton', playing, 'PRIVATE INCOME', {width = 3345, height = 430, color = TAN, font_color = INK})
+  show('newGameButton', playing, 'NEW GAME', {width = 1360, height = 430})
 
   for playerCount = 2, 5 do
     local i = playerCount - 2
     show('buttonPressNewGame' .. playerCount, choosing, playerCount .. ' Players', gameStarted
-      and {width = 920, position = {-1.14 + 0.57 * i, 0.1, 2.16}} or {position = {-0.93 + 0.62 * i, 0.1, 2.16}})
+      and {width = 895, position = {-1.13 + 0.565 * i, 0.1, FOOTER_LOW_Z}} or {width = 1135, position = {-1.06 + 0.7067 * i, 0.1, FOOTER_LOW_Z}})
   end
-  show('confirmNewGameYes', asking, 'YES')
+  show('confirmNewGameYes', asking, 'YES', {width = 2240})
   if asking then
-    show('confirmNewGameNo', true, 'NO', {position = {0.62, 0.1, 2.16}})
+    show('confirmNewGameNo', true, 'NO', {width = 2240, position = {0.7, 0.1, FOOTER_LOW_Z}})
   else
-    show('confirmNewGameNo', choosing and gameStarted, 'CANCEL', {width = 920, position = {1.14, 0.1, 2.16}})
+    show('confirmNewGameNo', choosing and gameStarted, 'CANCEL', {width = 895, position = {1.13, 0.1, FOOTER_LOW_Z}})
   end
 
   -- The automatic setup switches are only there before the game starts.
   -- Without the automatic setup there is no draft deck to draft from.
   local setup = not gameStarted
-  show('autoSetupButton', setup, 'Auto setup: ' .. (autoSetup and 'ON' or 'OFF'), {height = 260})
-  show('autoDraftButton', setup and autoSetup, 'Auto draft: ' .. (autoDraft and 'ON' or 'OFF'), {height = 260})
+  show('autoSetupButton', setup, 'Auto setup: ' .. (autoSetup and 'ON' or 'OFF'), {width = 1135, height = 260})
+  show('autoDraftButton', setup and autoSetup, 'Auto draft: ' .. (autoDraft and 'ON' or 'OFF'), {width = 1135, height = 260})
 
   local text, x = '', 0
   if asking then
@@ -2200,11 +2242,11 @@ function showNewGameArea()
   elseif gameStarted then
     if choosing then text = 'New game: how many players?' end
   elseif autoSetup then
-    text, x = 'Number of players', -0.62
+    text, x = 'Number of players', -0.85
   else
-    text, x = 'Select the number of players', -0.31
+    text, x = 'Select the number of players', -0.5
   end
-  editBankButton('newGameLabel', {label = text, position = {x, 0.1, 1.93}})
+  editBankButton('newGameLabel', {label = text, position = {x, 0.1, FOOTER_TOP_Z}})
 end
 
 function toggleAutoDraft()

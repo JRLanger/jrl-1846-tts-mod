@@ -172,7 +172,11 @@ and let JR test it live before the next.
     or the reason they are pale, each refresh, editing only what changed
     (`setBankButton`). PAYS THE BANK, GETS FROM BANK and PAYS ANOTHER
     (`pickingReceiver`) replace FROM / TO / TRANSFER. `showNewGameArea` draws
-    the bottom of the board. Positions checked live. Items 8 and 9 can add
+    the bottom of the board. Look: parchment, ink and gold (section 1 colors);
+    flat panels are buttons that do nothing (`addPanel`); labels take BBCode
+    ([b], [RRGGBB]text[-]), not HTML tags; TTS draws a button 0.00058 wide per
+    unit at scale 0.28; a line of NBSPs keeps the left aligned log in place.
+    A test checks that no buttons overlap in any state. Positions checked live. Items 8 and 9 can add
     buttons for the selected company.
 
 Not worth it: route revenue, tile placement checks, forced train purchases.
