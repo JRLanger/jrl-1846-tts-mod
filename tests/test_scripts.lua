@@ -188,6 +188,17 @@ local function pays(t, entity, digits, kind)
   t.env[kind](nil, 'Red')
 end
 
+local function contains_(list, item)
+  for _, v in ipairs(list) do if v == item then return true end end
+  return false
+end
+local TRAIN_CARDS = {'2 Train', '3/5 or 4 Train', '4/6 or 5 Train', '6 or 7/8 Train'}
+-- PR buys the first train of the phase (the boxes before it are empty)
+local function toPhase(t, phase)
+  table.insert(t.zones[12].cards, card(TRAIN_CARDS[phase]))
+  for _ = 1, 3 do t.env.refresh() end
+end
+
 ----------------------------------------------------------------------------
 -- Tests
 ----------------------------------------------------------------------------
@@ -216,16 +227,13 @@ do -- a new table (no saved Bank state) waits for the number of players
   check(button(t.bank, 'entityButton6').label == 'B&O', 'disabled buttons keep their text')
   check(button(t.bank, 'buttonPressNewGame5').width == 1135, 'player count buttons work before setup')
   check(t.env.buttonParameters.paysBankButton.width == 1030, 'the real button size is kept')
-  for _, private in pairs(t.privates) do
-    check(button(private, 'phaseButton').width == 0, 'PHASE III button off before setup')
-    private.env.phaseButtonClick(nil, 'Red')
-    check(private.env.buttonParameters.phaseButton.label == 'PHASE III', 'PHASE III click does nothing before setup')
-  end
   transfer(t, 15, 1, '100')
   check(treasury(t, 1) == 0, 'no transfer before setup')
   check(lastMessage(t):find('Select the number of players') ~= nil, 'transfer before setup warns')
-  t.env.startPhaseIII({'Red'})
-  check(t.env.phaseIII == false, 'no phase III before setup')
+  t.zones[12].cards = {card('4/6 or 5 Train')}
+  for _ = 1, 3 do t.env.refresh() end
+  check(t.env.gamePhase == 1, 'no phase change before setup')
+  t.zones[12].cards = {}
   local saved = t.env.onSave()
   check(saved.gameStarted == false, 'save keeps the not started state')
 
@@ -243,9 +251,7 @@ do -- a new table (no saved Bank state) waits for the number of players
   check(button(t.bank, 'entityButton6').width == 640 and button(t.bank, 'paysBankButton').width == 1030, 'buttons back to their size')
   check(button(t.bank, 'entityButton6').font_color == t.env.WHITE, 'B&O button text back to white')
   check(button(t.bank, 'b5').font_color == t.env.INK, 'keypad text back to black')
-  for _, private in pairs(t.privates) do
-    check(button(private, 'phaseButton').width == 1000, 'PHASE III button on after setup')
-  end
+  for _, private in pairs(t.privates) do check(#private.buttons == 4, 'no PHASE III button on the independents') end
 
   -- once started, a new game asks YES/NO again
   t.env.buttonPressNewGame3()
@@ -938,7 +944,7 @@ do -- rounds: Stock Round, OR 1, OR 2, then the next set
   check(t2.env.currentRound == 2 and t2.env.roundSet == 2, 'the round survives a load')
   check(plain(t2.map, 'roundButton') == 'END OR 2.1', 'and the button shows it')
   -- Phase III: no private income reminder
-  t2.env.phaseIII = true
+  t2.env.gamePhase = 3
   endRound(t2)
   check(warnings(t2, 'OR 2.2 begins') == 1 and warnings(t2, 'OR 2.2 begins. Pay') == 0, 'no income reminder after phase III')
   -- Not during the draft
@@ -1280,19 +1286,11 @@ do -- starting treasury, purchase by a corporation and phase III
   t.env.resetOperations()
 
   bank = treasury(t, 15)
-  t.privates[13].env.phaseButtonClick(nil, 'Red')
-  check(t.env.independents[13].status == 'open', 'first PHASE III click only asks for confirmation')
-  check(label(t.privates[13], 'phaseButton') == 'CONFIRM\nPHASE III?', 'button asks to confirm')
-  local phaseButton = t.privates[13].buttons[t.privates[13].env.buttonParameters.phaseButton.index + 1]
-  check(phaseButton.color[1] == 170/255 and phaseButton.font_color[1] == 1, 'confirm state is red like the Bank YES button')
-  t.privates[13].env.phaseButtonClick(nil, 'Red')
+  toPhase(t, 3)
   check(t.env.independents[13].status == 'closed' and treasury(t, 13) == 0, 'Big 4 closes at phase III')
-  check(phaseButton.color[1] == t.env.TAN[1] and phaseButton.label == 'PHASE III', 'button back to the Bank tan after confirming')
   check(treasury(t, 15) == bank + 40, 'its $40 goes back to the bank')
   check(t.env.independents[14].status == 'bought', 'bought Michigan Southern is not closed')
   check(plain(t.privates[13], 'statusLabel') == 'CLOSED', 'Big 4 board says CLOSED')
-  t.privates[14].env.phaseButtonClick(nil, 'Red'); t.privates[14].env.phaseButtonClick(nil, 'Red')
-  check(lastMessage(t):find('already started') ~= nil, 'phase III happens only once')
   t.env.entityButtonPress13(); type(t, '40')
   t.env.payHalfDividends(nil, 'Red')
   check(lastMessage(t):find('B4 is closed') ~= nil, 'a closed independent is not paid')
@@ -1300,11 +1298,11 @@ do -- starting treasury, purchase by a corporation and phase III
   local saved = t.env.onSave()
   local t2 = setupTable()
   t2.env.onLoad(saved); tick(t2)
-  check(t2.env.independents[13].status == 'closed' and t2.env.independents[14].boughtBy == 12 and t2.env.phaseIII, 'independent state survives save and load')
+  check(t2.env.independents[13].status == 'closed' and t2.env.independents[14].boughtBy == 12 and t2.env.gamePhase == 3, 'independent state survives save and load')
 
   t.env.confirmNewGame() -- nothing pending: no effect
   t.env.buttonPressNewGame4(); t.env.confirmNewGame()
-  check(t.env.independents[13].status == 'open' and not t.env.independents[13].funded and not t.env.phaseIII, 'new game resets the independents')
+  check(t.env.independents[13].status == 'open' and not t.env.independents[13].funded and t.env.gamePhase == 1, 'new game resets the independents')
   check(plain(t.privates[13], 'statusLabel') == '', 'new game clears the board status')
 end
 
@@ -1420,7 +1418,7 @@ do -- private income at the start of each operating round (rules 4.2A, 6.1A)
   check(t2.env.incomePaid == true, 'income state is loaded')
 
   -- Phase III: the privates are gone
-  t.env.startPhaseIII({'Red'})
+  toPhase(t, 3)
   bank = treasury(t, 15)
   t.env.buttonPressPrivateIncome(nil, 'Red')
   check(treasury(t, 15) == bank and lastMessage(t):find('Phase III', 1, true) ~= nil, 'no income after phase III')
@@ -1446,7 +1444,7 @@ end
 do -- saves from before v0.17: state guessed from the table, no money moved
   local t = setupTable()
   local saved = t.env.onSave()
-  saved.independents, saved.phaseIII = nil, nil
+  saved.independents, saved.gamePhase = nil, nil
   local t2 = setupTable()
   table.insert(t2.zones[2].cards, card('Big 4'))
   table.insert(t2.zones[11].cards, card('Michigan Southern'))
@@ -2864,7 +2862,7 @@ do -- undo the private income and an independent's run; what clears the list
   removeCard(t.zones[3], 'Big 4'); table.insert(t.zones[12].cards, card('Big 4')); tick(t, 3)
   check(t.env.independents[13].status == 'bought' and #t.env.undoHistory == 0, 'a purchase clears the list, also with an empty treasury')
   transfer(t, 1, 15, '10')
-  t.env.startPhaseIII({'Red'})
+  toPhase(t, 3)
   check(#t.env.undoHistory == 0, 'phase III clears the list')
 end
 
@@ -3303,6 +3301,174 @@ do -- where the Bank puts the shares
   local before = moneyOf(t2)
   moveShares(t2, 12, 16, 'PR Share', 1); tick(t2, 3)
   check(moneyOf(t2) == before, 'no money either')
+end
+
+do -- phases begin with the first train on a charter (6.82)
+  local t = setupTable(4)
+  local boxes = {}
+  for i, guid in ipairs(t.env.PHASE_BOXES) do boxes[i] = newZone(t.world, guid) end
+  boxes[1].cards = {deck({'2 Train', '2 Train'})}
+  boxes[2].cards = {deck({'3/5 or 4 Train', '3/5 or 4 Train'})}
+  local function changes()
+    local list = {}
+    for _, c in ipairs(t.world.setupCalls) do if c.name == 'changePhase' then table.insert(list, c) end end
+    return list
+  end
+  tick(t, 3)
+  -- 2 trains: still phase I
+  t.zones[12].cards = {card('2 Train'), card('2 Train')}; tick(t, 3)
+  check(t.env.gamePhase == 1 and #changes() == 0, 'phase I')
+  -- A phase II train while 2 trains are left
+  t.zones[6].cards = {card('3/5 or 4 Train')}; tick(t, 5)
+  check(t.env.gamePhase == 1 and warnings(t, 'B&O has a phase II train, but 2 of phase I must be sold first (6.81)') == 1, 'warns once, no phase II')
+  t.zones[6].cards = {}; tick(t, 3)
+  t.zones[6].cards = {card('3/5 or 4 Train')}; tick(t, 3)
+  check(warnings(t, 'must be sold first') == 2, 'warns again the next time')
+  t.zones[6].cards = {}; tick(t, 3)
+  -- Sold out: the next one counts, after it stays
+  boxes[1].cards = {}
+  transfer(t, 1, 15, '10')
+  local held = card('3/5 or 4 Train'); held.held_by_color = 'Red'
+  t.zones[6].cards = {held}; tick(t, 4)
+  check(t.env.gamePhase == 1, 'not while it is held')
+  t.zones[6].cards = {card('3/5 or 4 Train')}; tick(t)
+  check(t.env.gamePhase == 1, 'not before it stays')
+  tick(t)
+  check(t.env.gamePhase == 2 and logHas(t, 'Phase II begins: B&O has the first train'), 'phase II')
+  check(warnings(t, 'Phase II begins. Green tiles') == 1 and #changes() == 1, 'says what it does')
+  check(#t.env.undoHistory == 1, 'undo stays')
+  -- Phase III: the Mail Contract of a corporation stays
+  boxes[2].cards = {}
+  t.zones[7].cards = {card('Mail Contract')}; tick(t, 3)
+  local asked
+  t.world.Global.call = function(name, p) if name == 'changePhase' then asked = p end end
+  t.zones[6].cards = {card('3/5 or 4 Train'), card('4/6 or 5 Train')}; tick(t, 3)
+  check(t.env.gamePhase == 3 and asked.phase == 3 and asked.keepMail == true, 'phase III keeps the Mail Contract')
+  check(#asked.closed == 2 and warnings(t, 'The Mail Contract stays with C&O') == 1, 'both independents close')
+  check(t.env.onSave().gamePhase == 3, 'the phase is saved')
+  -- Phased out trains: gone after the run, and not counted
+  endRound(t); tick(t, 2)
+  payZero(t, 12)
+  check(warnings(t, 'PR ran: remove its 2 phased out trains (6.69)') == 1, 'PR loses its 2 trains after it runs')
+  payZero(t, 6)
+  check(warnings(t, 'B&O ran: remove') == 0, 'B&O has none')
+  t.zones[12].cards = {card('2 Train'), deck({'4/6 or 5 Train', '4/6 or 5 Train', '3/5 or 4 Train'})}; tick(t, 4)
+  check(warnings(t, 'PR has 4 trains') == 0 and warnings(t, 'the limit is 3') == 0, 'three that count: at the limit')
+  t.zones[12].cards[2] = deck({'4/6 or 5 Train', '4/6 or 5 Train', '3/5 or 4 Train', '3/5 or 4 Train'}); tick(t, 5)
+  check(warnings(t, 'PR has 4 trains, and the limit is 3: it turns in 1 for no money (6.83)') == 1, 'one too many, said once')
+  -- Phase IV: the limit falls to 2 and the II trains stop counting
+  t.zones[12].cards[2] = deck({'4/6 or 5 Train', '4/6 or 5 Train', '4/6 or 5 Train'}); tick(t, 3)
+  t.zones[6].cards = {card('6 or 7/8 Train')}; tick(t, 3)
+  check(t.env.gamePhase == 4 and asked.phase == 4 and #asked.closed == 0, 'phase IV')
+  check(warnings(t, 'PR has 3 trains, and the limit is 2') == 1, 'the new limit')
+  -- Loading
+  local saved = t.env.onSave()
+  local t2 = setupTable(0)
+  t2.env.onLoad(saved)
+  check(t2.env.gamePhase == 4, 'the phase is loaded')
+  saved.gamePhase, saved.phaseIII = nil, true
+  t2 = setupTable(0); t2.env.onLoad(saved)
+  check(t2.env.gamePhase == 3, 'an older save knows phase III')
+  -- The Mail Contract of a player closes
+  local t3 = setupTable(4)
+  t3.world.Global.call = function(name, p) if name == 'changePhase' then asked = p end end
+  t3.zones[1].cards = {card('Mail Contract')}; tick(t3, 3)
+  toPhase(t3, 3)
+  check(t3.env.gamePhase == 3 and asked.keepMail == false, 'a player loses the Mail Contract')
+  check(t3.env.independents[14].status == 'closed', 'both phases at once when the boxes are empty')
+end
+
+do -- Global.lua moves the pieces of a phase change
+  local function phaseWorld()
+    local world, env, bag = setupWorld()
+    local all = {}
+    world.getAllObjects = function()
+      local list = {}
+      for _, o in ipairs(all) do if not o.gone and not contains_(bag.contents, o.guid) then table.insert(list, o) end end
+      return list
+    end
+    local w = {world = world, env = env, bag = bag}
+    function w.card(guid, name, zone)
+      local c = addPiece(world, guid, 0, 0)
+      c.type = 'Card'
+      c.getName = function() return name end
+      c.getGUID = function() return guid end
+      c.getRotation = function() return c.rotation end
+      c.rotation = vec(0, 90, 0)
+      table.insert(all, c)
+      if zone ~= nil then table.insert(zone.cards, c) end
+      return c
+    end
+    function w.deck(guid, names, zone)
+      local d = addPiece(world, guid, 5, 5)
+      d.type = 'Deck'
+      local contents = {}
+      for i, name in ipairs(names) do contents[i] = {name = name, guid = guid .. i} end
+      d.getName = function() return '' end
+      d.getGUID = function() return guid end
+      d.getObjects = function() return contents end
+      d.takeObject = function(p)
+        for i, inside in ipairs(contents) do
+          if inside.guid == p.guid then
+            table.remove(contents, i)
+            p.callback_function(w.card(inside.guid, inside.name))
+            return
+          end
+        end
+        error('not in the deck')
+      end
+      d.contents = contents
+      table.insert(all, d)
+      if zone ~= nil then table.insert(zone.cards, d) end
+      return d
+    end
+    function w.zone(name) return newZone(world, env.CORPORATIONS[name].zone) end
+    function w.away(guid) return contains_(bag.contents, guid) end
+    addPiece(world, env.PHASE_MARKER, 0, 0)
+    for _, c in pairs(env.CORPORATIONS) do newZone(world, c.zone) end
+    return w
+  end
+
+  local w = phaseWorld()
+  local env = w.env
+  local pr, ny = w.zone('PR'), w.zone('NY')
+  local own = w.card('own', '2 Train', pr)
+  local stack = w.deck('stack', {'PR Share', '2 Train', '3/5 or 4 Train'}, ny)
+  w.card('returned', '2 Train')
+  w.card('5c5afc', 'Big 4 2-train'); local ms = w.card('94f183', 'Michigan Southern 2-train')
+  -- The Lake Shore Line lies in a pile of shares
+  w.world.objects[env.PRIVATES['Lake Shore Line'].card] = nil
+  local pile = w.deck('pile', {'B&O Share', 'B&O Share'})
+  pile.contents[1] = {name = 'Lake Shore Line', guid = env.PRIVATES['Lake Shore Line'].card}
+  env.changePhase({phase = 3, closed = {'Big 4'}, keepMail = true})
+  check(w.world.objects[env.PHASE_MARKER].position.x == env.PHASE_SPOTS[3][1], 'the phase marker moves')
+  check(own.rotation.y == 180 and not w.away('own'), 'a 2 train of a corporation turns sideways')
+  check(w.world.objects.stack2.rotation.y == 180 and #stack.contents == 2, 'also out of a deck, alone')
+  check(w.away('returned'), 'a 2 train nobody owns goes away')
+  check(w.away('5c5afc') and w.away('92e068'), 'the closed Big 4 loses its train and token')
+  check(ms.rotation.y == 180 and not w.away('45a20f'), 'the bought Michigan Southern does not')
+  for name, private in pairs(env.PRIVATES) do
+    check(w.away(private.card) == (name ~= 'Mail Contract'), name .. ' at phase III')
+    for _, token in ipairs(private.tokens or {}) do check(not w.away(token), 'the markers of ' .. name .. ' stay') end
+  end
+  check(#pile.contents == 1, 'the shares of the pile stay')
+
+  local two = w.card('two', '3/5 or 4 Train', pr)
+  w.card('turnedIn', '3/5 or 4 Train')
+  env.changePhase({phase = 4, closed = {}, keepMail = false})
+  for name, private in pairs(env.PRIVATES) do
+    for _, token in ipairs(private.tokens or {}) do check(w.away(token), 'the markers of ' .. name .. ' go at phase IV') end
+  end
+  check(w.away('own') and w.away('stack2') and w.away('94f183'), 'the last 2 trains go')
+  check(two.rotation.y == 180 and not w.away('two') and w.away('turnedIn'), 'the II trains phase out')
+  check(not w.away(env.PRIVATES['Mail Contract'].card), 'the Mail Contract stays')
+
+  w = phaseWorld()
+  w.card('a', '2 Train')
+  w.env.changePhase({phase = 2, closed = {}, keepMail = false})
+  check(#w.bag.contents == 0 and w.world.objects[w.env.PHASE_MARKER].position.x == w.env.PHASE_SPOTS[2][1], 'phase II only moves the marker')
+  w.env.changePhase({phase = 3, closed = {}, keepMail = false})
+  check(w.away(w.env.PRIVATES['Mail Contract'].card), 'a Mail Contract of a player goes')
 end
 
 print(string.format('%d passed, %d failed', passed, failures))

@@ -359,6 +359,111 @@ function moveRoundMarker(parameters)
   marker.setPositionSmooth({spot[1], MAP_Y, spot[2]}, false, false)
 end
 
+-- Phase marker spots, on the circles over the train boxes (layout.py)
+PHASE_MARKER = '18e8a9'
+PHASE_SPOTS = {{-1.11, -4.15}, {3.40, -4.15}, {7.91, -4.15}, {12.42, -4.15}}
+-- Train cards that phase out: the I trains in phase III, the II trains in IV
+PHASED_TRAINS = {
+  [3] = {['2 Train'] = true, ['Big 4 2-train'] = true, ['Michigan Southern 2-train'] = true},
+  [4] = {['3/5 or 4 Train'] = true},
+}
+
+-- The card with this GUID: fn(card), also when it is inside a deck
+local function withCard(guid, fn)
+  local card = getObjectFromGUID(guid)
+  if card ~= nil then fn(card) return end
+  for _, deck in ipairs(getAllObjects()) do
+    if deck.type == 'Deck' then
+      for _, inside in ipairs(deck.getObjects()) do
+        if inside.guid == guid then
+          local p = deck.getPosition()
+          deck.takeObject({guid = guid, position = {p.x, p.y + 2, p.z}, smooth = false, callback_function = fn})
+          return
+        end
+      end
+    end
+  end
+end
+
+local function putAway(piece)
+  local spot = bagSpot()
+  if spot == nil then return end
+  travel(piece, spot[1], spot[2], spot[3], nil, function()
+    piece.setLock(false)
+    local bag = getObjectFromGUID(REMOVED_BAG)
+    if bag ~= nil then bag.putObject(piece) end
+  end)
+end
+
+-- Turns a phased out train sideways. From a deck it lands beside the others.
+local function turnSideways(guid)
+  local loose = getObjectFromGUID(guid) ~= nil
+  withCard(guid, function(card)
+    local r, p = card.getRotation(), card.getPosition()
+    if not loose then card.setPositionSmooth({p.x, p.y, p.z - 1}, false, false) end
+    card.setRotationSmooth({r.x, r.y + 90, r.z}, false, false)
+  end)
+end
+
+-- The cards with these names: {guid, onCharter}, also inside decks
+local function findTrains(names)
+  local onCharter, found = {}, {}
+  for _, corporation in pairs(CORPORATIONS) do
+    local zone = getObjectFromGUID(corporation.zone)
+    for _, o in ipairs(zone ~= nil and zone.getObjects() or {}) do onCharter[o.getGUID()] = true end
+  end
+  for _, o in ipairs(getAllObjects()) do
+    if o.type == 'Card' and names[o.getName()] then
+      table.insert(found, {guid = o.getGUID(), onCharter = onCharter[o.getGUID()] == true})
+    elseif o.type == 'Deck' then
+      for _, inside in ipairs(o.getObjects()) do
+        if names[inside.name] then table.insert(found, {guid = inside.guid, onCharter = onCharter[o.getGUID()] == true}) end
+      end
+    end
+  end
+  return found
+end
+
+-- The Bank calls this when a phase begins (rule 9). parameters: phase;
+-- closed, the names of the independents nobody bought; keepMail, true when a
+-- corporation owns the Mail Contract.
+--   III: the privates go into the bag (their markers stay), with the train
+--        and token of a closed independent; the 2 trains turn sideways
+--   IV:  the markers and the 2 trains go into the bag; the II trains turn
+-- A phased out train that no corporation owns goes into the bag at once.
+function changePhase(parameters)
+  local phase = parameters.phase
+  local marker = getObjectFromGUID(PHASE_MARKER)
+  if marker ~= nil then travel(marker, PHASE_SPOTS[phase][1], MAP_Y, PHASE_SPOTS[phase][2]) end
+  local away, sideways = {}, {}
+  if phase == 3 then
+    for name, private in pairs(PRIVATES) do
+      if name ~= 'Mail Contract' or not parameters.keepMail then table.insert(away, private.card) end
+    end
+    for _, independent in ipairs(INDEPENDENT_BOARDS) do
+      if contains(parameters.closed, independent.name) then table.insert(away, independent.token) end
+    end
+  elseif phase == 4 then
+    for _, private in pairs(PRIVATES) do
+      for _, token in ipairs(private.tokens or {}) do table.insert(away, token) end
+    end
+    for _, train in ipairs(findTrains(PHASED_TRAINS[3])) do table.insert(away, train.guid) end
+  end
+  for _, train in ipairs(PHASED_TRAINS[phase] ~= nil and findTrains(PHASED_TRAINS[phase]) or {}) do
+    local owned = train.onCharter
+    for _, independent in ipairs(phase == 3 and INDEPENDENT_BOARDS or {}) do
+      -- Bought, but its train was never moved to the corporation
+      if independent.train == train.guid and not contains(parameters.closed, independent.name) then owned = true end
+    end
+    table.insert(owned and sideways or away, train.guid)
+  end
+  -- One after the other: a deck changes when a card leaves it
+  for i, guid in ipairs(sideways) do Wait.time(function() turnSideways(guid) end, (i - 1) * STAGGER) end
+  for i, guid in ipairs(away) do
+    Wait.time(function() withCard(guid, putAway) end, (#sideways + i - 1) * STAGGER)
+  end
+end
+
 -- x of a seat when playerCount seats share the table edge evenly
 function seatX(seat, playerCount)
   local pitch = TABLE_LENGTH / playerCount

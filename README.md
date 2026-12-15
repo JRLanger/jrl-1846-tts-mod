@@ -23,7 +23,7 @@ Use como base o save dessa publicação, guardado em `Save Games/` (fora deste r
 
 O build copia o save base, troca os scripts, dá nome às peças, completa as peças de um jogo de 5 jogadores, põe o saco "Removed at setup" (na borda de madeira da esquerda, logo abaixo do livro de regras) e o livro de regras (um PDF do TTS com a 2ª edição, de 2021: uma cópia sem alterações do PDF da GMT, no Steam Cloud), faz as privadas e as Player Cards esconderem nome e face quando viradas para baixo (também no draft à mão), trava os tabuleiros dos assentos (uma tecla ou um clique perdido não os apaga nem arrasta; os scripts ainda os movem), limpa o estado do Bank (o jogo começa sem iniciar) e arruma a mesa. Ele confere se todo GUID citado no `Global.lua` existe no save. O build usa as imagens da 2ª edição já hospedadas no Steam Cloud. Para trocar as URLs, use `--deck-url` e `--pork-url`. As fichas das companhias e os marcadores têm versões de 1024 px, tiradas da arte vetorial do livro de regras de 2021, em `HD Images/` (fora do repositório). Elas estão no Cloud Manager (pasta "HD Images") e o build já usa as URLs delas, de `HD_IMAGES` no `build.py`; com uma URL vazia, o build mantém a imagem antiga. O mapa (6000 px) e as cartas de trem (folhas 3x2, `HD_DECKS`) foram ampliados com IA no Upscayl e também estão no Cloud Manager.
 
-O mod usa a 2ª edição (2021). O sorteio inclui Little Miami no grupo laranja e Boomtown no azul. Com 2, 3, 4 ou 5 jogadores ficam, respectivamente, 2, 1, 2 ou 3 privadas de cada grupo. As fichas acompanham Boomtown. Com Auto setup desligado, faça o sorteio à mão. Os jogadores aplicam as habilidades e retiram os marcadores no início da fase IV.
+O mod usa a 2ª edição (2021). O sorteio inclui Little Miami no grupo laranja e Boomtown no azul. Com 2, 3, 4 ou 5 jogadores ficam, respectivamente, 2, 1, 2 ou 3 privadas de cada grupo. As fichas acompanham Boomtown. Com Auto setup desligado, faça o sorteio à mão. Os jogadores aplicam as habilidades; os marcadores saem sozinhos no início da fase IV.
 
 A arrumação da mesa fica em `layout.py`: cada grupo de peças tem uma posição exata (fichas nos círculos das cartas das companhias, trens nas caixas das fases do mapa, privadas na ordem do setup, tiles por cor). As medidas foram tiradas no TTS e nas imagens; os comentários do arquivo explicam cada uma.
 Para jogar, gere o `.json` direto na pasta de saves do TTS. No Mac ela é `~/Library/Tabletop Simulator/Saves`; no Windows, `Documents/My Games/Tabletop Simulator/Saves`.
@@ -163,6 +163,18 @@ Numa OR, selecione a companhia no Bank. Aparecem dois botões, uma ação por cl
 O Bank move a carta e o dinheiro; arrastar a carta à mão dá no mesmo. A companhia não pode emitir e recomprar na mesma OR, e o preço da ação não muda.
 
 Depois que a companhia operou, ISSUE vale como emissão para um trem obrigatório (6.86): o preço cai uma coluna por ação, e todas recebem o preço abaixo desse. O Bank não confere se ela precisa mesmo do trem.
+
+## Fases e limite de trens
+
+A fase muda sozinha quando o primeiro trem da fase seguinte fica na carta de uma companhia. Antes disso, todos os trens da fase atual precisam ter saído da caixa no mapa (6.81); se não, o Bank só avisa.
+
+- **Fase II:** o marcador de fase anda e o Bank diz o que muda.
+- **Fase III:** as privadas vão para a sacola (a Mail Contract fica, se for de uma companhia). A Big 4 e a Michigan Southern que ninguém comprou fecham, e o dinheiro delas volta ao banco. Os trens 2 viram de lado.
+- **Fase IV:** saem os marcadores das privadas e os trens 2. Os trens 3/5 e 4 viram de lado.
+
+Trem de lado está obsoleto: roda mais uma vez e não conta no limite. Depois que a companhia opera, o Bank lembra de retirá-lo (6.69). O Bank também avisa quando uma companhia passa do limite de trens (6.83), mas não bloqueia.
+
+A mudança de fase não pode ser desfeita. As peças ficam na sacola "Removed at setup".
 
 ## Desfazer (UNDO)
 

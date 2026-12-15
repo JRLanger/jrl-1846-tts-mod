@@ -154,11 +154,17 @@ and let JR test it live before the next.
    shares get the price below that, so each next share brings the difference.
    `issues` (saved, cleared each round). UNDO moves the cards back by itself.
    The Bank does not check that the corporation really needs a train.
-10. Phase changes (6.82, 9): detect the first train of a new phase leaving the
-    board, announce its effects, remove the privates at phase III (not a Mail
-    Contract owned by a corporation) and their markers at phase IV.
-    Then take the PHASE III buttons off the Big 4 and Michigan Southern
-    boards (JR's request).
+10. Done (v0.26): phases and train limit (Bank section 9j). `checkPhase`
+    counts the trains on the charters by card name. The first one of a later
+    phase starts it, once the box of the current phase is empty (6.81; else a
+    warning). `gamePhase` is saved (older saves: `phaseIII`). `startPhase`
+    announces the effects, closes the unbought independents at III, and calls
+    Global `changePhase`, which moves the pieces: phase marker, privates (III,
+    but not a corporation's Mail Contract), their markers (IV), phased out
+    trains sideways on charters and into the bag elsewhere. It warns over the
+    train limit (6.83) and, when a corporation ran, to remove its phased out
+    trains (6.69). A phase change cannot be undone. The PHASE III buttons on
+    the Big 4 and Michigan Southern boards are gone.
 11. Game end (10.1, 10.3): after the bank breaks, say when the game ends,
     add the $500s set aside, and show final scores.
 12. Done (v0.26): UNDO button (Bank section 6b). An action (transfer, payout,

@@ -13,10 +13,9 @@
 --   8. Game log
 --   9. Zones and share counting (9b holding and certificate limits,
 --      9c presidents, 9d share prices, 9e rounds, 9f price moves,
---      9g share trades, 9i issue and redeem, 9h operating order)
+--      9g share trades, 9i issue and redeem, 9h operating order,
+--      9j phases and trains)
 --  10. New game
---
--- TODO Add scripted Train Limits
 
 ----------------------------------------------------------------------------
 -- 1. Entities and rules data
@@ -344,15 +343,10 @@ function setBankButton(name, changes)
   end
 end
 
--- Redraws every button, and the PHASE III buttons of the independents,
--- after the game is set up or loaded
+-- Redraws every button after the game is set up or loaded
 function showGameButtons()
   for _, name in ipairs(buttonOrder) do
     if not ALWAYS_ON[name] then self.editButton(shownButton(name)) end
-  end
-  for independent in pairs(INDEPENDENT_CARDS) do
-    local board = getObjectFromGUID(gameEntities[independent].board)
-    if board ~= nil then board.call('setEnabled', {gameStarted}) end
   end
 end
 
@@ -385,7 +379,7 @@ function onSave()
     gameEntities = gameEntities,
     gameLog = gameLog,
     independents = independentsForSave(),
-    phaseIII = phaseIII,
+    gamePhase = gamePhase,
     incomePaid = incomePaid,
     gamePlayers = gamePlayers,
     currentRound = currentRound,
@@ -418,7 +412,8 @@ function onLoad(saved_data)
     end
     gameLog = loaded_data.gameLog or {}
     loadIndependents(loaded_data.independents)
-    phaseIII = loaded_data.phaseIII == true
+    -- Saves from before the phases were automatic only know phase III
+    gamePhase = loaded_data.gamePhase or (loaded_data.phaseIII and 3 or 1)
     incomePaid = loaded_data.incomePaid == true
     gamePlayers = loaded_data.gamePlayers
     currentRound = loaded_data.currentRound or 1
@@ -460,6 +455,7 @@ function refresh()
   if gameStarted and not draftRunning then
     checkIndependents()
     checkPrivateMarkers()
+    checkPhase()
   end
   checkPrices()
   checkShareTrades()
@@ -1141,14 +1137,13 @@ end
 -- The Bank watches where the Big 4 and Michigan Southern private cards are:
 --   card arrives on a player board  -> the bank gives its starting treasury (once)
 --   card arrives on a corporation   -> its treasury goes to that corporation (rule 6.92)
---   PHASE III button (on the independent's board) -> unbought ones close and
---                                      their treasury goes back to the bank (rule 8.1)
+--   phase III begins (section 9j) -> unbought ones close and their treasury
+--                                      goes back to the bank (rule 8.1)
 -- A card must stay on a board for OWNER_STABLE_TICKS refreshes, and cards held in a
 -- player's hand are ignored, so dragging a card across a board does nothing.
 ----------------------------------------------------------------------------
 
 independents = {}  -- independents[entity] = {funded = bool, status = 'open'|'bought'|'closed', boughtBy = entity}
-phaseIII = false
 ownerTracking = {known = false, seen = {}, stable = {}, confirmed = {}}
 local legacySave = false   -- loaded a save from before v0.17, with no independent state
 local lastStatusPushed = {}
@@ -1157,7 +1152,6 @@ function resetIndependents()
   for independent in pairs(INDEPENDENT_CARDS) do
     independents[independent] = {funded = false, status = 'open'}
   end
-  phaseIII = false
 end
 resetIndependents()
 
@@ -1273,19 +1267,10 @@ function buyIndependent(independent, corporation)
   pushIndependentStatus()
 end
 
--- Called by the PHASE III button on an independent's board.
--- Rule 8 and 8.1: unbought independents close; their treasury goes back to the bank.
-function startPhaseIII(parameters)
-  local playerColor = parameters and parameters[1]
-  if not requireGame(playerColor) then return end
-  if phaseIII then
-    warn('Phase III has already started', playerColor)
-    return
-  end
-  phaseIII = true
-  clearUndo()
-  insertToLog('Phase III started')
-  broadcastToAll('Phase III: remove the private companies (the Mail Contract stays if a corporation owns it)')
+-- Phase III: unbought independents close, and their treasury goes back to the
+-- bank (8, 8.1). Returns the card names of the closed ones.
+function closeIndependents()
+  local closed = {}
   for independent = FIRST_PRIVATE, LAST_PRIVATE do
     local state = independents[independent]
     if isIndependent(independent) and state.status == 'open' then
@@ -1293,11 +1278,13 @@ function startPhaseIII(parameters)
       local amount = gameEntities[independent].treasury
       if amount > 0 then transferFunds(amount, BANK, independent) end
       state.status = 'closed'
+      table.insert(closed, INDEPENDENT_CARDS[independent])
       insertToLog(name .. ' closed')
-      broadcastToAll(name .. ' closed: its $' .. amount .. ' went back to the bank. Remove its train and token.')
+      broadcastToAll(name .. ' closed: its $' .. amount .. ' went back to the bank', {1, 1, 1})
     end
   end
   pushIndependentStatus()
+  return closed
 end
 
 -- Shows BOUGHT BY / CLOSED on the independents' boards
@@ -1374,7 +1361,7 @@ end
 function privateIncomeTooltipUpdate()
   if incomeConfirming then return end
   local tooltip
-  if phaseIII then
+  if gamePhase >= 3 then
     tooltip = 'Phase III has started: the private companies are gone and pay no income'
   else
     local lines = {'Start of each operating round: the bank pays each private company\'s income to its owner'}
@@ -1400,7 +1387,7 @@ function buttonPressPrivateIncome(obj, playerColor)
     warn('Finish the private draft first', playerColor)
     return
   end
-  if phaseIII then
+  if gamePhase >= 3 then
     warn('Phase III has started: the private companies are gone and pay no income', playerColor)
     return
   end
@@ -1566,8 +1553,8 @@ function shareOfCard(cardName, company)
 end
 
 -- Calls fn with the name of every card in the zone of one holder (loose or in a deck)
-local function forEachCardName(holder, fn)
-  local zone = getObjectFromGUID(gameEntities[holder].zone or '')
+local function forEachCardIn(zoneGuid, fn)
+  local zone = getObjectFromGUID(zoneGuid or '')
   if zone == nil then return end
   for _, object in ipairs(zone.getObjects()) do
     if object.held_by_color ~= nil then
@@ -1578,6 +1565,10 @@ local function forEachCardName(holder, fn)
       for _, card in ipairs(object.getObjects()) do fn(card.name) end
     end
   end
+end
+
+local function forEachCardName(holder, fn)
+  forEachCardIn(gameEntities[holder].zone, fn)
 end
 
 -- Counts the shares of every company in the zone of one holder.
@@ -2198,7 +2189,7 @@ function advanceRound()
     if roundSet == 1 and currentRound == 2 then
       line = line .. '. The first OR of the game runs in reverse price order'
     end
-    if not phaseIII then line = line .. '. Pay the private income first (PRIVATE INCOME on the Bank)' end
+    if gamePhase < 3 then line = line .. '. Pay the private income first (PRIVATE INCOME on the Bank)' end
   end
   broadcastToAll(line, {1, 1, 1})
   Global.call('moveRoundMarker', {currentRound})
@@ -2913,6 +2904,7 @@ function markOperated(company)
   pushOperatingOrder()
   local waiting = waitingToOperate()
   local name = gameEntities[company].name
+  remindPhasedOut(company)
   local after = isIndependent(company) and '' or ', after ' .. name .. ' buys its trains'
   if #waiting > 0 then
     broadcastToAll('Next to operate: ' .. gameEntities[waiting[1]].name .. after, {1, 1, 1})
@@ -2934,6 +2926,131 @@ function orderRowPressed(parameters)
     if company == row.company then table.remove(operated, i) break end
   end
   pushOperatingOrder()
+end
+
+----------------------------------------------------------------------------
+-- 9j. Phases and trains (rules 6.82, 6.83, 9)
+--
+-- The first train of the next phase on a charter starts that phase, once the
+-- trains of the phase before are sold out (6.81): with some left in their box
+-- the Bank only warns. Global.lua moves the pieces (changePhase): the phase
+-- marker, the privates (III), their markers (IV) and the phased out trains.
+-- The Bank warns about the train limit, it never blocks.
+----------------------------------------------------------------------------
+
+PHASE_NAMES = {'I', 'II', 'III', 'IV'}
+PHASE_TRAINS = {'2 Train', '3/5 or 4 Train', '4/6 or 5 Train', '6 or 7/8 Train'}   -- card names
+PHASE_BOXES = {'193002', 'dad55e', '0fe74f', '78823b'}                              -- zones of the boxes on the map
+TRAIN_LIMITS = {4, 4, 3, 2}
+PHASE_EFFECTS = {
+  [2] = 'Green tiles. Train limit 4',
+  [3] = 'Brown tiles and the higher off-board values. Train limit 3. The private companies close. The 2 trains are phased out (turned sideways): they run once more',
+  [4] = 'Gray tiles, and no more reserved token spots. Train limit 2. The private company markers and the 2 trains are removed. The 3/5 and 4 trains are phased out (turned sideways): they run once more',
+}
+-- The phase each train card belongs to. The independents' trains are 2 trains.
+TRAIN_PHASES = {['Big 4 2-train'] = 1, ['Michigan Southern 2-train'] = 1}
+for phase, name in ipairs(PHASE_TRAINS) do TRAIN_PHASES[name] = phase end
+
+gamePhase = gamePhase or 1        -- saved
+-- What the charters showed: trains[company] = {count per phase}
+trainTracking = {trains = {}, seen = {}, stable = {}, over = {}}
+soldOutWarned = false
+
+function resetPhase()
+  gamePhase = 1
+  trainTracking = {trains = {}, seen = {}, stable = {}, over = {}}
+  soldOutWarned = false
+end
+
+-- Trains that count for the limit, and the phased out ones
+local function trainsOf(company)
+  local trains = trainTracking.trains[company] or {0, 0, 0, 0}
+  local running, phasedOut = 0, 0
+  for phase, count in ipairs(trains) do
+    if phase <= gamePhase - 2 then phasedOut = phasedOut + count else running = running + count end
+  end
+  return running, phasedOut
+end
+
+local function trainsInBox(phase)
+  local count = 0
+  forEachCardIn(PHASE_BOXES[phase], function(cardName)
+    if TRAIN_PHASES[cardName] == phase then count = count + 1 end
+  end)
+  return count
+end
+
+-- Every refresh: did a train of a later phase stay on a charter?
+function checkPhase()
+  local t = trainTracking
+  local latest, buyer = 0, nil
+  for company = FIRST_COMPANY, LAST_COMPANY do
+    local trains = {0, 0, 0, 0}
+    forEachCardName(company, function(cardName)
+      local phase = TRAIN_PHASES[cardName]
+      if phase ~= nil then trains[phase] = trains[phase] + 1 end
+    end)
+    local key = table.concat(trains, ' ')
+    t.stable[company] = key == t.seen[company] and t.stable[company] + 1 or 1
+    t.seen[company] = key
+    if t.stable[company] >= OWNER_STABLE_TICKS then t.trains[company] = trains end
+    for phase, count in ipairs(t.trains[company] or {}) do
+      if count > 0 and phase > latest then latest, buyer = phase, company end
+    end
+  end
+  if latest <= gamePhase then soldOutWarned = false end
+  while latest > gamePhase do
+    local left = trainsInBox(gamePhase)
+    if left > 0 then
+      if not soldOutWarned then
+        soldOutWarned = true
+        warn(gameEntities[buyer].name .. ' has a phase ' .. PHASE_NAMES[latest] .. ' train, but ' .. left .. ' of phase ' ..
+          PHASE_NAMES[gamePhase] .. ' must be sold first (6.81). The phase does not change')
+      end
+      break
+    end
+    startPhase(gamePhase + 1, buyer)
+  end
+  checkTrainLimits()
+end
+
+function startPhase(phase, buyer)
+  gamePhase = phase
+  insertToLog('Phase ' .. PHASE_NAMES[phase] .. ' begins: ' .. gameEntities[buyer].name .. ' has the first train')
+  broadcastToAll('Phase ' .. PHASE_NAMES[phase] .. ' begins. ' .. PHASE_EFFECTS[phase], GOLD)
+  local change = {phase = phase, closed = {}, keepMail = false}
+  if phase == 3 then
+    clearUndo()
+    for company = FIRST_COMPANY, LAST_COMPANY do
+      if zoneCardNames[company] ~= nil and zoneCardNames[company]['Mail Contract'] then
+        change.keepMail = true
+        broadcastToAll('The Mail Contract stays with ' .. gameEntities[company].name, {1, 1, 1})
+      end
+    end
+    change.closed = closeIndependents()
+  end
+  Global.call('changePhase', change)
+end
+
+-- Says once when a corporation goes over the train limit (6.83)
+function checkTrainLimits()
+  for company = FIRST_COMPANY, LAST_COMPANY do
+    local running = trainsOf(company)
+    local over = running - TRAIN_LIMITS[gamePhase]
+    if over > 0 and trainTracking.over[company] ~= over then
+      warn(gameEntities[company].name .. ' has ' .. running .. ' trains, and the limit is ' .. TRAIN_LIMITS[gamePhase] ..
+        ': it turns in ' .. over .. ' for no money (6.83)')
+    end
+    trainTracking.over[company] = over > 0 and over or nil
+  end
+end
+
+-- Rule 6.69: after it ran, a corporation loses its phased out trains
+function remindPhasedOut(company)
+  if not isCompany(company) then return end
+  local _, phasedOut = trainsOf(company)
+  if phasedOut == 0 then return end
+  broadcastToAll(gameEntities[company].name .. ' ran: remove its ' .. (phasedOut == 1 and 'phased out train' or phasedOut .. ' phased out trains') .. ' (6.69)', {1, 1, 1})
 end
 
 ----------------------------------------------------------------------------
@@ -3101,6 +3218,7 @@ function newGame(playerCount)
     transferFunds(startingTreasuries.players[playerCount], seat, BANK)
   end
   resetIndependents()
+  resetPhase()
   pushIndependentStatus()
   incomePaid = false
   currentRound, roundSet = 1, 1
