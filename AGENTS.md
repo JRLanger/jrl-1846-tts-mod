@@ -128,15 +128,10 @@ and let JR test it live before the next.
     `checkPrivateMarkers`), Global `movePrivateMarkers` puts its markers on
     the card, except markers on the map. Works for the draft reveal, a draft
     by hand and a sale to a corporation.
-14. Charge for a private put on a seat (JR's request). When a private card
-    stays on a seat board outside the automatic draft (a draft by hand, or
-    any later move), the Bank charges that seat its price, the same way the
-    end of the draft does (`draftPay`, rule 3.23; Big 4 $100 and Michigan
-    Southern $140 with the debt). Never charge twice: not for privates the
-    automatic draft already charged, a card that only moves back, or a
-    reload. Open points to settle with JR first: the last private's price
-    drops $10 per pass in the draft (the Bank cannot see the passes), and
-    what to do when a seat cannot pay.
+14. Dropped (JR, 2026-12-15): charging for a private put on a seat. Every
+    private is sold in the draft (3.2), and the automatic draft already
+    charges; players never trade privates (11). A corporation buys one at an
+    agreed price (6.91), paid with the transfer buttons.
 
 Not worth it: route revenue, tile placement checks, forced train purchases.
 
