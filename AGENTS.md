@@ -144,7 +144,16 @@ and let JR test it live before the next.
    gets its bonus, and `placePriceToken` takes a token from the supply above
    the track. `launched` (saved) holds those done; a certificate back on its
    charter clears it. BY HAND moves nothing. It is one undo step.
-9. Issue / redeem buttons (6.31, 6.32), at one column left / right.
+9. Done (v0.26): issue and redeem (Bank section 9i). In an OR, a selected
+   corporation shows ISSUE and REDEEM under the PAYS buttons. A button only
+   moves one card (`moveShares`); the money follows the card through
+   `checkShareTrades`, so dragging by hand is the same. `shareTerms` has the
+   rules: 6.31 (one column left, market <= players), 6.32 (one column right,
+   only before it runs), not both in one OR. After it ran, an issue counts as
+   a forced train purchase (6.86): the price falls a column per share and all
+   shares get the price below that, so each next share brings the difference.
+   `issues` (saved, cleared each round). UNDO moves the cards back by itself.
+   The Bank does not check that the corporation really needs a train.
 10. Phase changes (6.82, 9): detect the first train of a new phase leaving the
     board, announce its effects, remove the privates at phase III (not a Mail
     Contract owned by a corporation) and their markers at phase IV.

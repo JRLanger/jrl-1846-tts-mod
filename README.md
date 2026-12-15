@@ -153,6 +153,17 @@ Arraste a carta da ação; o dinheiro vai sozinho, cerca de um segundo depois, p
 
 Todas as ações de uma mesma venda recebem o mesmo preço, mesmo arrastadas uma a uma; depois o preço cai se quem vendeu é o presidente. Trocas entre jogadores (mudança de presidente) não movem dinheiro. Se o jogador não pode pagar, o Bank avisa e pede para devolver a ação. Arrastou por engano? Aperte UNDO primeiro e depois devolva a ação: a volta não move dinheiro.
 
+## Emitir e recomprar ações
+
+Numa OR, selecione a companhia no Bank. Aparecem dois botões, uma ação por clique:
+
+- **ISSUE 1 SHARE**: a companhia vende uma ação da sua carta para a Stock Market e recebe o preço uma coluna à esquerda (6.31). A Stock Market não pode ter mais ações dela do que os jogadores.
+- **REDEEM 1 SHARE**: a companhia recompra uma ação da Stock Market pelo preço uma coluna à direita (6.32), só antes de operar.
+
+O Bank move a carta e o dinheiro; arrastar a carta à mão dá no mesmo. A companhia não pode emitir e recomprar na mesma OR, e o preço da ação não muda.
+
+Depois que a companhia operou, ISSUE vale como emissão para um trem obrigatório (6.86): o preço cai uma coluna por ação, e todas recebem o preço abaixo desse. O Bank não confere se ela precisa mesmo do trem.
+
 ## Desfazer (UNDO)
 
 O botão UNDO, embaixo no The Bank, desfaz a última ação e mostra qual é ela. O primeiro clique pergunta (o botão fica vermelho); o segundo desfaz. Dá para voltar várias ações, uma por vez, até 20.

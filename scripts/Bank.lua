@@ -13,7 +13,7 @@
 --   8. Game log
 --   9. Zones and share counting (9b holding and certificate limits,
 --      9c presidents, 9d share prices, 9e rounds, 9f price moves,
---      9g share trades, 9h operating order)
+--      9g share trades, 9i issue and redeem, 9h operating order)
 --  10. New game
 --
 -- TODO Add scripted Train Limits
@@ -240,6 +240,19 @@ addButton('paysBankButton', {label = '[b]PAYS[/b]\nTHE BANK', click_function = '
 addButton('getsButton', {label = '[b]GETS[/b]\nFROM BANK', click_function = 'getsFromBank', position = {0.45, 0.1, 0.1475}, width = 1030, height = 930, font_size = 180})
 addButton('paysAnotherButton', {label = '[b]PAYS[/b]\nANOTHER', click_function = 'paysAnother', position = {1.09, 0.1, 0.1475}, width = 1030, height = 930, font_size = 180})
 
+-- In an OR a corporation also issues and redeems shares (section 9i): the
+-- three PAYS buttons get lower and leave a row for these two
+PAYS_LOOK = {}
+for i, name in ipairs({'paysBankButton', 'getsButton', 'paysAnotherButton'}) do
+  local x = -0.19 + 0.64 * (i - 1)
+  PAYS_LOOK[name] = {
+    tall = {position = {x, 0.1, 0.1475}, height = 930, font_size = 180},
+    low = {position = {x, 0.1, 0.005}, height = PAYMENT_HEIGHT, font_size = 165},
+  }
+end
+addButton('issueButton', {click_function = 'issuePressed', position = {-0.03, 0.1, 0.29}, font_size = 160})
+addButton('redeemButton', {click_function = 'redeemPressed', position = {0.93, 0.1, 0.29}, font_size = 160})
+
 -- The prices of a corporation being launched (section 9c), in the place of its payments
 LAUNCH_PRICES = {40, 50, 60, 70, 80, 90, 100, 112, 124, 137, 150}
 addPanel('launchTitle', {0.45, 0.1, -0.85}, 0, 0, CREAM)
@@ -381,6 +394,7 @@ function onSave()
     undoHistory = undoHistory,
     launched = launchedList(),
     tradeReturns = tradeReturns,
+    issues = issues,
     gameStarted = gameStarted,
     autoSetup = autoSetup,
     autoDraft = autoDraft,
@@ -412,6 +426,7 @@ function onLoad(saved_data)
     operated = loaded_data.operated or {}
     undoHistory = loaded_data.undoHistory or {}
     tradeReturns = loaded_data.tradeReturns or {}
+    issues = loaded_data.issues or {}
     launched, launchedUnknown = {}, loaded_data.launched == nil
     for _, company in ipairs(loaded_data.launched or {}) do launched[company] = true end
     gameStarted = loaded_data.gameStarted ~= false  -- saves before v0.21 had a game going
@@ -669,6 +684,28 @@ local function updateLaunchButtons(seat)
     tooltip = 'You move the money and the price token yourselves'})
 end
 
+-- ISSUE and REDEEM one share of the selected corporation, in an OR
+function updateIssueButtons(visible)
+  if not visible then
+    setBankButton('issueButton', HIDDEN)
+    setBankButton('redeemButton', HIDDEN)
+    return
+  end
+  for name, kind in pairs({issueButton = 'issue', redeemButton = 'redeem'}) do
+    local terms = shareTerms(kind, selected, 1, saleState(selected))
+    local result = terms.problem
+    if result == nil then
+      result = (kind == 'issue' and 'gets ' or 'pays ') .. money(terms.amount) .. ', up to ' .. terms.limit
+      if terms.forced then result = 'for a train: ' .. money(terms.amount) end
+    end
+    setBankButton(name, {
+      label = '[b]' .. (kind == 'issue' and 'ISSUE' or 'REDEEM') .. ' 1 SHARE[/b]\n' .. result,
+      width = 1583, height = PAYMENT_HEIGHT, tooltip = terms.tooltip,
+      color = terms.problem and PALE or TAN, font_color = terms.problem and PALE_TEXT or INK,
+    })
+  end
+end
+
 -- Shares of a company on a board, from the last refresh
 function countShown(holder, company)
   return shareCounts[holder] and shareCounts[holder][company] or 0
@@ -702,23 +739,21 @@ function updatePayments()
   updateLaunchButtons(launchSeat)
   local ready = selected ~= nil and amount ~= nil
   local canPay = ready and gameEntities[selected].treasury >= amount
-  local function look(possible)
-    return {color = possible and TAN or PALE, font_color = possible and INK or PALE_TEXT,
-      width = launchSeat == nil and 1030 or 0, height = launchSeat == nil and 930 or 0}
+  local withShares = launchSeat == nil and isCompany(selected) and gameStarted and not draftRunning and currentRound > 1
+  updateIssueButtons(withShares)
+  local function showPays(name, label, possible)
+    if launchSeat ~= nil then
+      setBankButton(name, HIDDEN)
+      return
+    end
+    local place = PAYS_LOOK[name][withShares and 'low' or 'tall']
+    setBankButton(name, {label = label, color = possible and TAN or PALE, font_color = possible and INK or PALE_TEXT,
+      width = 1030, height = place.height, position = place.position, font_size = place.font_size})
   end
-  setBankButton('paysBankButton', look(canPay))
-  setBankButton('getsButton', look(ready))
-  local another = look(canPay)
-  local words = {paysBankButton = '[b]PAYS[/b]\nTHE BANK', getsButton = '[b]GETS[/b]\nFROM BANK', paysAnotherButton = '[b]PAYS[/b]\nANOTHER'}
-  another.label = words.paysAnotherButton
-  if pickingReceiver then another.label, another.color, another.font_color = '[b]CANCEL[/b]', GOLD, INK end
-  if launchSeat ~= nil then
-    for name in pairs(words) do words[name] = '' end
-    another.label = ''
-  end
-  setBankButton('paysBankButton', {label = words.paysBankButton})
-  setBankButton('getsButton', {label = words.getsButton})
-  setBankButton('paysAnotherButton', another)
+  showPays('paysBankButton', '[b]PAYS[/b]\nTHE BANK', canPay)
+  showPays('getsButton', '[b]GETS[/b]\nFROM BANK', ready)
+  showPays('paysAnotherButton', '[b]PAYS[/b]\nANOTHER', canPay)
+  if pickingReceiver then setBankButton('paysAnotherButton', {label = '[b]CANCEL[/b]', color = GOLD, font_color = INK}) end
 end
 
 ----------------------------------------------------------------------------
@@ -936,9 +971,14 @@ function undoLast(last)
   if last.trade ~= nil then
     local trade = last.trade
     table.insert(tradeReturns, {company = trade.company, from = trade.to, to = trade.from, count = trade.count})
-    broadcastToAll('Now move ' .. sharesText(trade.count, gameEntities[trade.company].name) .. ' back from ' ..
-      holderName(trade.to) .. ' to ' .. holderName(trade.from) .. ': no money moves', {1, 1, 1})
+    if not isSeat(trade.from) and not isSeat(trade.to) then
+      moveShares(trade.company, trade.to, trade.from, trade.count)   -- issued or redeemed
+    else
+      broadcastToAll('Now move ' .. sharesText(trade.count, gameEntities[trade.company].name) .. ' back from ' ..
+        holderName(trade.to) .. ' to ' .. holderName(trade.from) .. ': no money moves', {1, 1, 1})
+    end
   end
+  if last.issue ~= nil then setIssue(last.issue.company, last.issue.before) end
   if last.launch ~= nil then
     -- Back to choosing the price
     launched[last.launch] = nil
@@ -946,6 +986,7 @@ function undoLast(last)
   end
   if last.round ~= nil then
     currentRound, roundSet, operated = last.round.current, last.round.set, last.round.operated
+    issues = last.round.issues or {}
     orderAnnounceTicks = nil
     Global.call('moveRoundMarker', {currentRound})
   end
@@ -2138,7 +2179,7 @@ end
 
 function advanceRound()
   startAction()
-  undoAction.round = {current = currentRound, set = roundSet, operated = operated}
+  undoAction.round = {current = currentRound, set = roundSet, operated = operated, issues = issues}
   local ended = roundName()
   if currentRound == 1 then
     endOfStockRoundPrices()
@@ -2149,7 +2190,7 @@ function advanceRound()
     currentRound, roundSet = 1, roundSet + 1
   end
   if saleTracking ~= nil then saleTracking.sales = {} end
-  tradeReturns = {}
+  tradeReturns, issues = {}, {}
   insertToLog(ended .. ' ends. ' .. roundName() .. ' begins')
   local line = roundName() .. ' begins'
   if currentRound > 1 then
@@ -2332,6 +2373,7 @@ end
 --                             a President sells for a forced train, 6.88)
 --   Stock Market -> seat      the buyer pays the bank, in a Stock Round
 --   charter -> seat           the buyer pays the corporation, in a Stock Round
+--   charter <-> Stock Market  issued or redeemed, in an OR (section 9i)
 -- Between seats (a Presidency swap) and back to a charter no money moves, and
 -- the two shares of a launched President certificate are paid by the launch.
 -- When the President sells, the price then moves one column left, once per
@@ -2413,6 +2455,14 @@ local function tradesBetween(company, before, now)
       end
     end
   end
+  -- What is left goes between the charter and the Stock Market
+  for _, trade in ipairs(trades) do
+    change[trade.from], change[trade.to] = change[trade.from] + trade.count, change[trade.to] - trade.count
+  end
+  for _, way in ipairs({{company, STOCK_MARKET}, {STOCK_MARKET, company}}) do
+    local n = math.min(-change[way[1]], change[way[2]])
+    if n > 0 then table.insert(trades, {from = way[1], to = way[2], count = n}) end
+  end
   return trades
 end
 
@@ -2486,6 +2536,11 @@ local function endSales(before, now)
   end
 end
 
+-- The last settled shares of a company, or nil
+function saleState(company)
+  return saleTracking ~= nil and saleTracking.baseline[company] or nil
+end
+
 function checkShareTrades()
   if not gameStarted then
     saleTracking = nil
@@ -2523,7 +2578,9 @@ function checkShareTrades()
           warn('Several players moved ' .. gameEntities[company].name .. ' shares at once: pay those trades by hand')
         end
         for _, trade in ipairs(trades or {}) do
-          if trade.to == STOCK_MARKET then
+          if not isSeat(trade.from) and not isSeat(trade.to) then
+            if currentRound > 1 then tradeOwnShares(company, trade, before) end
+          elseif trade.to == STOCK_MARKET then
             sellShares(company, trade, before)
           elseif currentRound == 1 then
             buyShares(company, trade)
@@ -2532,6 +2589,218 @@ function checkShareTrades()
       end
     end
   end
+end
+
+----------------------------------------------------------------------------
+-- 9i. Issue and redeem shares (rules 6.31, 6.32, 6.86)
+--
+-- In an OR a corporation issues shares (charter to Stock Market) at the price
+-- one column left of its own, or redeems them (back to the charter) at the
+-- price one column right. It may hold as many in the market as players hold.
+-- Its price does not move.
+-- After it paid out it only issues for a forced train: the price first moves
+-- one column left for each share, and every share issued gets the price one
+-- column below the last (6.86). Shares issued one by one are paid as if they
+-- were issued together: the next one brings the difference.
+-- The buttons move a card; a card dragged by hand is the same. The money
+-- follows the card (section 9g).
+----------------------------------------------------------------------------
+
+-- What each corporation did in this OR: {{company, kind, start, count, paid}}.
+-- start, count, paid: the forced issue so far. Saved.
+issues = {}
+shareMoving = false    -- a button just moved a card that has not landed yet
+SHARE_MOVE_SECONDS = 2
+
+local function issueOf(company)
+  for _, item in ipairs(issues) do
+    if item.company == company then return item end
+  end
+  return nil
+end
+
+-- Replaces what a corporation did (nil: nothing)
+function setIssue(company, item)
+  for i = #issues, 1, -1 do
+    if issues[i].company == company then table.remove(issues, i) end
+  end
+  if item ~= nil then table.insert(issues, item) end
+end
+
+local function hasOperated(company)
+  for _, other in ipairs(operated) do
+    if other == company then return true end
+  end
+  return false
+end
+
+-- What count shares bring or cost: {amount, price, limit, forced, steps,
+-- item, problem, tooltip}. state: the settled shares before the move.
+function shareTerms(kind, company, count, state)
+  local terms = {limit = 0, tooltip = ''}
+  local place, done, treasury = sharePrices[company], issueOf(company), gameEntities[company].treasury
+  if place == nil then terms.problem = 'no share price' return terms end
+  if state == nil then terms.problem = 'shares are moving' return terms end
+  local inMarket, byPlayers = state.count[STOCK_MARKET], 0
+  for seat = FIRST_SEAT, LAST_SEAT do byPlayers = byPlayers + state.count[seat] end
+  if kind == 'redeem' then
+    terms.limit = inMarket
+    terms.price = PRICE_TRACK[math.min(#PRICE_TRACK, place.column + 1)]
+    terms.amount = count * terms.price
+    terms.item = {company = company, kind = 'redeem'}
+    terms.tooltip = 'Buys a share back from the Stock Market at one price higher (6.32)'
+    if done ~= nil and done.kind == 'issue' then
+      terms.problem = 'it issued in this OR'
+    elseif hasOperated(company) then
+      terms.problem = 'only before it runs'
+    elseif inMarket < count then
+      terms.problem = inMarket == 0 and 'none in the market' or 'only ' .. inMarket .. ' in the market'
+    elseif treasury < terms.amount then
+      terms.problem = 'costs ' .. money(terms.amount)
+    end
+    return terms
+  end
+  terms.limit = math.max(0, math.min(state.count[company], byPlayers - inMarket))
+  terms.forced = hasOperated(company)
+  if terms.forced then
+    local start, before, paid = place.column, 0, 0
+    if done ~= nil and done.start ~= nil then start, before, paid = done.start, done.count, done.paid end
+    local total = before + count
+    terms.price = PRICE_TRACK[math.max(1, start - total - 1)]
+    terms.amount = total * terms.price - paid
+    terms.item = {company = company, kind = 'issue', start = start, count = total, paid = total * terms.price}
+    terms.tooltip = 'For a forced train purchase (6.86): the share price falls one column for each share, and all of them get the price below that'
+  else
+    terms.price = PRICE_TRACK[math.max(1, place.column - 1)]
+    terms.amount = count * terms.price
+    terms.item = {company = company, kind = 'issue'}
+    terms.tooltip = 'Sells a share of the charter to the Stock Market at one price lower (6.31)'
+  end
+  if done ~= nil and done.kind == 'redeem' and not terms.forced then
+    terms.problem = 'it redeemed in this OR'
+  elseif state.count[company] < count then
+    terms.problem = state.count[company] == 0 and 'no shares left' or 'only ' .. state.count[company] .. ' left'
+  elseif terms.limit < count then
+    terms.problem = terms.limit == 0 and 'the market is full' or 'only ' .. terms.limit .. ' more'
+    terms.tooltip = 'The Stock Market may not hold more of its shares than the players do (6.31)'
+  elseif terms.amount <= 0 then
+    terms.problem = 'brings no money'
+  end
+  return terms
+end
+
+-- Cards went between the charter and the Stock Market: pays for them
+function tradeOwnShares(company, trade, before)
+  shareMoving = false
+  local kind = trade.to == STOCK_MARKET and 'issue' or 'redeem'
+  local name, shares = gameEntities[company].name, trade.count == 1 and '1 share' or trade.count .. ' shares'
+  local terms = shareTerms(kind, company, trade.count, before)
+  if terms.problem ~= nil then
+    table.insert(tradeReturns, {company = company, from = trade.to, to = trade.from, count = trade.count})
+    warn(name .. ' cannot ' .. kind .. ' ' .. shares .. ': ' .. terms.problem .. '. Put the shares back on ' .. holderName(trade.from))
+    return
+  end
+  startAction()
+  undoAction.trade = {company = company, from = trade.from, to = trade.to, count = trade.count}
+  undoAction.issue = {company = company, before = issueOf(company)}
+  setIssue(company, terms.item)
+  local text
+  if kind == 'issue' then
+    transferFunds(terms.amount, company, BANK, nil, true)
+    text = name .. ' issued ' .. shares .. ' for ' .. money(terms.amount)
+    if terms.forced then text = text .. ', for a forced train' end
+  else
+    transferFunds(terms.amount, BANK, company, nil, true)
+    text = name .. ' redeemed ' .. shares .. ' for ' .. money(terms.amount)
+  end
+  insertToLog(text)
+  broadcastToAll(text, {1, 1, 1})
+  if terms.forced and kind == 'issue' then
+    shiftPrices({{company = company, steps = -trade.count, reason = 'one column left for each share issued (6.86)'}})
+  end
+  finishAction(text, name .. (kind == 'issue' and ' issued ' or ' redeemed ') .. trade.count)
+end
+
+function issuePressed(obj, playerColor) sharePressed('issue', playerColor) end
+function redeemPressed(obj, playerColor) sharePressed('redeem', playerColor) end
+
+function sharePressed(kind, playerColor)
+  local company = selected
+  if not requireGame(playerColor) or not isCompany(company) or currentRound == 1 then return end
+  if shareMoving or not priceSettled(company) then
+    warn('Wait for the last share and the price token to settle', playerColor)
+    return
+  end
+  local terms = shareTerms(kind, company, 1, saleState(company))
+  if terms.problem ~= nil then
+    warn(gameEntities[company].name .. ' cannot ' .. kind .. ' a share: ' .. terms.problem, playerColor)
+    return
+  end
+  shareMoving = true
+  Wait.time(function() shareMoving = false end, SHARE_MOVE_SECONDS)
+  if kind == 'issue' then moveShares(company, company, STOCK_MARKET, 1) else moveShares(company, STOCK_MARKET, company, 1) end
+end
+
+-- Spots for a company's shares on the Stock Market, from its centre
+MARKET_SPOTS = {{-1.8, 3.5}, {-1.8, 0.9}, {-1.8, -1.7}, {-1.8, -4.3}, {1.8, 3.5}, {1.8, 0.9}, {1.8, -1.7}}
+
+-- A card or deck of a holder with plain shares of the company, and how many
+local function sharePile(company, holder)
+  local cardName = gameEntities[company].name .. ' Share'
+  local zone = getObjectFromGUID(gameEntities[holder].zone)
+  if zone == nil then return nil end
+  for _, object in ipairs(zone.getObjects()) do
+    if object.held_by_color == nil then
+      if object.type == 'Card' and object.getName() == cardName then return object, nil end
+      if object.type == 'Deck' then
+        for _, card in ipairs(object.getObjects()) do
+          if card.name == cardName then return object, card.guid end
+        end
+      end
+    end
+  end
+  return nil
+end
+
+-- Where the next share goes: on the company's pile, or on a free spot
+local function shareSpot(company, holder)
+  local pile = sharePile(company, holder)
+  if pile ~= nil then
+    local p = pile.getPosition()
+    return {p.x, p.y + 1, p.z}
+  end
+  local board = getObjectFromGUID(gameEntities[holder].board).getPosition()
+  if holder ~= STOCK_MARKET then return {board.x + CHARTER_SHARES[1], board.y + 1, board.z + CHARTER_SHARES[2]} end
+  local objects = getObjectFromGUID(gameEntities[holder].zone).getObjects()
+  for _, spot in ipairs(MARKET_SPOTS) do
+    local x, z, free = board.x + spot[1], board.z + spot[2], true
+    for _, object in ipairs(objects) do
+      if object.type == 'Card' or object.type == 'Deck' then
+        local p = object.getPosition()
+        if math.abs(p.x - x) < 2 and math.abs(p.z - z) < 1.5 then free = false end
+      end
+    end
+    if free then return {x, board.y + 1, z} end
+  end
+  return {board.x, board.y + 2, board.z}
+end
+
+CHARTER_SHARES = {2.3, -0.05}   -- the share deck on a charter, from its centre (layout.py)
+
+-- Moves shares between the charter and the Stock Market, one after the other
+function moveShares(company, from, to, count)
+  local pile, guid = sharePile(company, from)
+  if pile == nil then
+    warn('Move ' .. sharesText(count, gameEntities[company].name) .. ' from ' .. holderName(from) .. ' to ' .. holderName(to) .. ' by hand')
+    return
+  end
+  local spot = shareSpot(company, to)
+  if pile.type == 'Deck' then
+    pile.takeObject({guid = guid, position = spot, rotation = pile.getRotation(), smooth = true})
+  else
+    pile.setPositionSmooth(spot, false, false)
+  end
+  if count > 1 then Wait.time(function() moveShares(company, from, to, count - 1) end, 1) end
 end
 
 ----------------------------------------------------------------------------
@@ -2841,7 +3110,7 @@ function newGame(playerCount)
   saleTracking = nil
   -- Certificates still on the seats from the game before: not a launch
   launched, launchedUnknown = {}, false
-  tradeReturns = {}
+  tradeReturns, issues = {}, {}
   for company = FIRST_COMPANY, LAST_COMPANY do
     if presidentSeat(company) ~= nil then launched[company] = true end
   end

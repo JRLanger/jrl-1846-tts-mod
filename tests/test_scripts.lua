@@ -197,7 +197,7 @@ do -- buttons are created in index order, so editButton hits the right button
   for i, button in ipairs(t.bank.buttons) do
     check(button.index == button.createdAs, 'bank button ' .. tostring(button.label) .. ' created at ' .. button.createdAs .. ' but index ' .. button.index)
   end
-  check(#t.bank.buttons == 71, 'bank has 71 buttons, got ' .. #t.bank.buttons)
+  check(#t.bank.buttons == 73, 'bank has 73 buttons, got ' .. #t.bank.buttons)
 end
 
 do -- a new table (no saved Bank state) waits for the number of players
@@ -493,6 +493,9 @@ do -- the Bank's layout: nothing to click overlaps or hangs off the board, in an
   t.world.timers[1](); t.world.timers[1](); t.world.timers[1]()
   check(t.env.launchingSeat(12) == 2, 'PR waits for its price')
   layout('launching')
+  t.env.launched[12] = true; t.env.currentRound = 2; t.env.entityButtonPress12(); layout('a corporation in an OR')
+  check(button(t.bank, 'issueButton').width > 0, 'with ISSUE and REDEEM')
+  t.env.entityButtonPress1(); layout('a seat in an OR')
   t.env.buttonPressNewGame(); layout('choosing players')
   t.env.buttonPressNewGame3(); layout('confirming')
 end
@@ -3129,6 +3132,177 @@ do -- the draft: cards that move are not trades
   moveShares(t, 12, 2, 'PR Share', 1); tick(t, 3)
   t.env.setDraftRunning({false}); tick(t, 3)
   check(treasury(t, 2) == 400, 'nothing is paid')
+end
+
+-- Cards the Bank can move: a pile of plain shares in a zone. A card taken
+-- lands in the zone of the board it is sent to.
+local function sharePileFake(t, holder, name, count, x)
+  local function single(zone, position)
+    local c = card(name .. ' Share')
+    c.position = position
+    c.getPosition = function() return c.position end
+    c.getRotation = function() return vec(0, 90, 0) end
+    c.setPositionSmooth = function(p)
+      for i, o in ipairs(t.zones[zone].cards) do if o == c then table.remove(t.zones[zone].cards, i) break end end
+      zone = p[1] > 35 and 16 or holder
+      c.position = vec(p[1], p[2], p[3])
+      table.insert(t.zones[zone].cards, c)
+    end
+    table.insert(t.zones[zone].cards, c)
+    return c
+  end
+  local contents = {}
+  for i = 1, count do contents[i] = {name = name .. ' Share', guid = name .. i} end
+  local pile = {type = 'Deck', position = vec(x, 1, 0)}
+  pile.getObjects = function() return contents end
+  pile.getPosition = function() return pile.position end
+  pile.getRotation = function() return vec(0, 90, 0) end
+  pile.takeObject = function(p)
+    assert(#contents > 0 and contents[1].guid ~= nil and p.guid ~= nil, 'takes a card by its guid')
+    table.remove(contents)
+    single(p.position[1] > 35 and 16 or holder, vec(p.position[1], p.position[2], p.position[3]))
+  end
+  table.insert(t.zones[holder].cards, pile)
+  return pile
+end
+-- GT as in the 6.31 example: $60, 4 shares held by players, 2 in the market, 4 in the treasury
+local function gtExample()
+  local t = setupTable(4)
+  t.zones[1].cards = {card('GT President Share'), card('GT Share')}
+  t.zones[2].cards = {card('GT Share')}
+  sharePileFake(t, 9, 'GT', 4, 14)
+  t.zones[16].cards = {}
+  local a, b = card('GT Share'), card('GT Share')
+  for _, c in ipairs({a, b}) do
+    c.getPosition = function() return vec(38.2, 1, 3.5) end
+    c.getRotation = function() return vec(0, 90, 0) end
+    c.setPositionSmooth = function(p)
+      for i, o in ipairs(t.zones[16].cards) do if o == c then table.remove(t.zones[16].cards, i) break end end
+      table.insert(t.zones[9].cards, c)
+    end
+    table.insert(t.zones[16].cards, c)
+  end
+  t.env.launched[9] = true
+  local gt = priceToken(t, 'GT', 60)
+  tick(t, 3)
+  endRound(t); tick(t, 3)
+  moveToPrice(t, gt, 60); tick(t, 6)      -- the round moved it
+  t.env.entityButtonPress9(); tick(t)
+  return t, gt
+end
+
+do -- issue shares (6.31)
+  local t, gt = gtExample()
+  local issue, redeem = button(t.bank, 'issueButton'), button(t.bank, 'redeemButton')
+  check(issue.label == '[b]ISSUE 1 SHARE[/b]\ngets $50, up to 2' and issue.color == t.env.TAN, 'the example of 6.31, got ' .. issue.label)
+  check(button(t.bank, 'getsButton').height == t.env.PAYMENT_HEIGHT, 'the PAYS buttons make room')
+  local bank, start = treasury(t, 15), moneyOf(t)
+  t.env.issuePressed(nil, 'Red')
+  check(moneyOf(t) == start, 'the money follows the card')
+  t.env.issuePressed(nil, 'Red')
+  check(lastMessage(t):find('Wait for the last share', 1, true) ~= nil, 'one at a time')
+  tick(t, 3)
+  check(treasury(t, 9) == 50 and treasury(t, 15) == bank - 50 and t.env.shareCounts[16][9] == 3, 'issued one for $50')
+  check(priceAt(t, gt) == 60, 'the price stays (6.33)')
+  check(logHas(t, 'GT issued 1 share for $50') and plain(t.bank, 'undoButton') == 'UNDO\nGT issued 1', 'logged, can be undone')
+  check(redeem.label:find('it issued in this OR', 1, true) ~= nil and redeem.color == t.env.PALE, 'not both in one OR, got ' .. redeem.label)
+  t.env.issuePressed(nil, 'Red'); tick(t, 3)
+  check(treasury(t, 9) == 100 and issue.label:find('the market is full', 1, true) ~= nil, 'a second one; then the limit, got ' .. issue.label)
+  local before = moneyOf(t)
+  t.env.issuePressed(nil, 'Red')
+  check(moneyOf(t) == before and t.env.shareCounts[16][9] == 4, 'no more')
+  -- By hand, past the limit: refused, and the way back is free
+  moveShares(t, 9, 16, 'GT Share', 1); tick(t, 3)
+  check(moneyOf(t) == before and warnings(t, 'GT cannot issue 1 share: the market is full. Put the shares back on the GT charter') == 1, 'refused by hand too')
+  moveShares(t, 16, 9, 'GT Share', 1); tick(t, 3)
+  check(moneyOf(t) == before and #t.env.tradeReturns == 0 and warnings(t, 'cannot redeem') == 0, 'and back')
+  -- Undo moves the card back by itself
+  undo(t); tick(t, 3)
+  check(treasury(t, 9) == 50 and t.env.shareCounts[16][9] == 3 and #t.env.tradeReturns == 0, 'undone, with the card, got ' .. t.env.shareCounts[16][9])
+  undo(t); tick(t, 3)
+  check(moneyOf(t) == start and redeem.color == t.env.PALE and redeem.label:find('costs $70', 1, true) ~= nil, 'and REDEEM is possible again, but for the money: ' .. redeem.label)
+  -- Saved with the game, forgotten in the next OR
+  t.env.issuePressed(nil, 'Red'); tick(t, 3)
+  check(#t.env.onSave().issues == 1, 'what it did is saved')
+  endRound(t)
+  check(#t.env.issues == 0, 'a new OR')
+  undo(t)
+  check(#t.env.issues == 1, 'undoing the end of the round brings it back')
+end
+
+do -- redeem shares (6.32)
+  local t, gt = gtExample()
+  transfer(t, 15, 9, '150'); tick(t)
+  t.env.entityButtonPress9()
+  local redeem = button(t.bank, 'redeemButton')
+  check(redeem.label == '[b]REDEEM 1 SHARE[/b]\npays $70, up to 2', 'one price higher, got ' .. redeem.label)
+  t.env.redeemPressed(nil, 'Red'); tick(t, 3)
+  check(treasury(t, 9) == 80 and t.env.shareCounts[16][9] == 1 and t.env.shareCounts[9][9] == 5, 'redeemed for $70')
+  check(plain(t.bank, 'undoButton') == 'UNDO\nGT redeemed 1' and priceAt(t, gt) == 60, 'the price stays')
+  check(button(t.bank, 'issueButton').label:find('it redeemed in this OR', 1, true) ~= nil, 'and no issue')
+  t.env.redeemPressed(nil, 'Red'); tick(t, 3)
+  check(treasury(t, 9) == 10 and redeem.label:find('none in the market', 1, true) ~= nil, 'the last one, got ' .. redeem.label)
+  -- After it ran
+  undo(t); tick(t, 3)
+  payZero(t, 9); tick(t, 3)
+  check(redeem.label:find('only before it runs', 1, true) ~= nil, 'not after it ran, got ' .. redeem.label)
+end
+
+do -- issue for a forced train (6.86): the price falls first, all shares get one price
+  local t, gt = gtExample()
+  payZero(t, 9); tick(t, 3)
+  moveToPrice(t, gt, 137); tick(t, 4)
+  local issue = button(t.bank, 'issueButton')
+  check(issue.label == '[b]ISSUE 1 SHARE[/b]\nfor a train: $112', 'one share: to $124, gets $112, got ' .. issue.label)
+  local start = moneyOf(t)
+  t.env.issuePressed(nil, 'Red'); tick(t, 5)
+  check(treasury(t, 9) == 112 and priceAt(t, gt) == 124, 'the first: $112, price $124')
+  check(issue.label:find('$88', 1, true) ~= nil, 'two shares bring 2 x $100: the second adds $88, got ' .. issue.label)
+  t.env.issuePressed(nil, 'Red'); tick(t, 5)
+  check(treasury(t, 9) == 200 and priceAt(t, gt) == 112, 'both got $100, price $112, got ' .. treasury(t, 9))
+  check(logHas(t, 'GT issued 1 share for $88, for a forced train'), 'logged')
+  undo(t); tick(t, 5)
+  check(treasury(t, 9) == 112 and priceAt(t, gt) == 124 and issue.label:find('$88', 1, true) ~= nil, 'undone: one share issued, got ' .. issue.label)
+  undo(t); tick(t, 5)
+  check(moneyOf(t) == start and priceAt(t, gt) == 137 and issue.label:find('$112', 1, true) ~= nil, 'all undone')
+  -- Both at once, dragged by hand
+  moveShares(t, 9, 16, 'GT Share', 1); moveShares(t, 9, 16, 'GT Share', 1); tick(t, 5)
+  check(treasury(t, 9) == 200 and priceAt(t, gt) == 112, 'two together are the same')
+end
+
+do -- issue: no money at the bottom of the track, nothing left over in a new game
+  local t, gt = gtExample()
+  moveToPrice(t, gt, 10); tick(t, 4)
+  check(button(t.bank, 'issueButton').label:find('brings no money', 1, true) ~= nil, 'a $10 price brings $0')
+  moveToPrice(t, gt, 60); tick(t, 4)
+  t.env.issuePressed(nil, 'Red'); tick(t, 3)
+  check(#t.env.issues == 1, 'issued')
+  t.env.newGame(4)
+  check(#t.env.issues == 0, 'a new game forgets it')
+end
+
+do -- where the Bank puts the shares
+  local t = gtExample()
+  local moved
+  t.zones[9].cards[1].takeObject = function(p) moved = p.position end
+  t.env.issuePressed(nil, 'Red')
+  check(moved[1] == 38.2 and moved[3] == 3.5, 'on the pile of the company')
+  t.zones[16].cards = {{type = 'Card', getName = function() return 'PR Share' end, getPosition = function() return vec(38.2, 1, 3.5) end}}
+  t.env.moveShares(9, 9, 16, 1)
+  check(moved[1] == 38.2 and math.abs(moved[3] - 0.9) < 1e-9, 'or on the first free spot, got ' .. moved[3])
+  t.zones[9].cards = {}
+  t.env.moveShares(9, 9, 16, 1)
+  check(lastMessage(t):find('Move 1 GT share from the GT charter to the Stock Market by hand', 1, true) ~= nil, 'no card found: by hand')
+  -- In a Stock Round the buttons are away and the charter does not issue
+  local t2 = setupTable(4)
+  sharesOnCharters(t2); priceToken(t2, 'PR', 100); tick(t2, 3)
+  t2.env.entityButtonPress12()
+  check(button(t2.bank, 'issueButton').width == 0 and button(t2.bank, 'getsButton').height == 930, 'not in a Stock Round')
+  t2.env.launched[12] = true
+  moveShares(t2, 12, 1, 'PR President Share', 1); tick(t2, 3)
+  local before = moneyOf(t2)
+  moveShares(t2, 12, 16, 'PR Share', 1); tick(t2, 3)
+  check(moneyOf(t2) == before, 'no money either')
 end
 
 print(string.format('%d passed, %d failed', passed, failures))
