@@ -238,11 +238,12 @@ addButton('logPageLabel', {position = {1.07, 0.1, 0.6}})
 addPanel('gameLogLabel', {0, 0.1, 1.2}, 4795, 1720, CREAM)
 buttonParameters.gameLogLabel.font_size, buttonParameters.gameLogLabel.alignment = 175, 2
 
--- The bottom of the board: PRIVATE INCOME and NEW GAME during a game. The
+-- The bottom of the board: PRIVATE INCOME, UNDO and NEW GAME during a game. The
 -- rest shows before a game and after a click on NEW GAME (section 10).
 FOOTER_Z, FOOTER_TOP_Z, FOOTER_LOW_Z = 2.0, 1.86, 2.12
-addButton('privateIncomeButton', {click_function = 'buttonPressPrivateIncome', position = {-0.42, 0.1, FOOTER_Z}, font_size = 170})
-addButton('newGameButton', {click_function = 'buttonPressNewGame', position = {0.99, 0.1, FOOTER_Z}, font_size = 170,
+addButton('privateIncomeButton', {click_function = 'buttonPressPrivateIncome', position = {-0.897, 0.1, FOOTER_Z}, font_size = 170})
+addButton('undoButton', {click_function = 'undoPressed', position = {0.138, 0.1, FOOTER_Z}, font_size = 140})
+addButton('newGameButton', {click_function = 'buttonPressNewGame', position = {1.035, 0.1, FOOTER_Z}, font_size = 170,
   tooltip = 'Start a new game: asks for the number of players'})
 addButton('newGameLabel', {position = {0, 0.1, FOOTER_TOP_Z}, font_size = 180})
 for playerCount = 2, 5 do
@@ -351,6 +352,7 @@ function onSave()
     currentRound = currentRound,
     roundSet = roundSet,
     operated = operated,
+    undoHistory = undoHistory,
     gameStarted = gameStarted,
     autoSetup = autoSetup,
     autoDraft = autoDraft,
@@ -380,6 +382,7 @@ function onLoad(saved_data)
     currentRound = loaded_data.currentRound or 1
     roundSet = loaded_data.roundSet or 1
     operated = loaded_data.operated or {}
+    undoHistory = loaded_data.undoHistory or {}
     gameStarted = loaded_data.gameStarted ~= false  -- saves before v0.21 had a game going
     autoSetup = loaded_data.autoSetup ~= false
     autoDraft = loaded_data.autoDraft ~= false
@@ -676,8 +679,15 @@ function makeTransfer(target, source, playerColor)
     warn('Type a value greater than $0 first', playerColor)
     return false
   end
+  startAction()
   local paid = transferFunds(value, target, source, playerColor)
-  if paid then operationValueClear() end
+  if paid then
+    finishAction('Transferred ' .. money(value) .. ' from ' .. gameEntities[source].name .. ' to ' .. gameEntities[target].name,
+      money(value) .. ' ' .. gameEntities[source].name .. ' to ' .. gameEntities[target].name)
+    operationValueClear()
+  else
+    cancelAction()
+  end
   return paid
 end
 
@@ -730,6 +740,7 @@ function transferFunds(transferValue, target, source, playerColor, quiet)
   local bankBefore = gameEntities[BANK].treasury
   targetEntity.treasury = targetEntity.treasury + value
   sourceEntity.treasury = sourceEntity.treasury - value
+  recordMoney(source, target, value)
 
   updateTreasuryLabels()
   local message = 'Transferred ' .. money(value) .. ' from ' .. sourceEntity.name .. ' to ' .. targetEntity.name
@@ -744,6 +755,154 @@ function transferFunds(transferValue, target, source, playerColor, quiet)
   end
   return true
 end
+
+----------------------------------------------------------------------------
+-- 6b. Undo
+--
+-- Each action (a transfer, a payout, the private income, the end of a round,
+-- the price drop of a President's sale) records what it changes between
+-- startAction and finishAction. The UNDO button takes back the last one:
+-- the money, the price tokens, the mark in the operating order, the round.
+-- A first click names the action and asks to confirm. The log keeps both
+-- lines. Cards and shares are never moved.
+-- Money that moves outside an action (an independent is funded or bought,
+-- the draft, phase III) goes with cards on the table, so it clears the list.
+----------------------------------------------------------------------------
+
+UNDO_LIMIT = 20
+UNDO_CONFIRM_SECONDS = 4
+undoHistory = {}       -- saved; the last action at the end
+undoAction = nil       -- the action being recorded
+undoConfirming = nil   -- the action a first click asked to undo
+
+function startAction()
+  undoAction = {money = {}, prices = {}, incomePaid = incomePaid}
+end
+
+-- text: for the log and the chat. short: for the button.
+function finishAction(text, short)
+  undoAction.text, undoAction.short = text, short
+  table.insert(undoHistory, undoAction)
+  if #undoHistory > UNDO_LIMIT then table.remove(undoHistory, 1) end
+  undoAction, undoConfirming = nil, nil
+  showUndoButton()
+end
+
+function cancelAction()
+  undoAction = nil
+end
+
+function clearUndo()
+  undoHistory, undoConfirming = {}, nil
+  showUndoButton()
+end
+
+function recordMoney(source, target, value)
+  if undoAction == nil then
+    clearUndo()
+  else
+    table.insert(undoAction.money, {source = source, target = target, value = value})
+  end
+end
+
+function recordPrice(company, token, to)
+  if undoAction == nil then return end
+  table.insert(undoAction.prices, {company = company, from = token.column, to = to, x = token.x, y = token.y, z = token.z})
+end
+
+function showUndoButton()
+  local last = undoHistory[#undoHistory]
+  local visible = gameStarted and pendingPlayerCount == nil and not choosingPlayers
+  local look = {label = '', width = 0, height = 0, color = PALE, font_color = PALE_TEXT, tooltip = 'Nothing to undo'}
+  if visible then look.label, look.width, look.height = '[b]UNDO[/b]', 1700, 430 end
+  if visible and last ~= nil then
+    look.label = look.label .. '\n' .. last.short
+    look.color, look.font_color = TAN, INK
+    look.tooltip = 'Take back: ' .. last.text .. '.\nClick twice to confirm'
+    if undoConfirming ~= nil then
+      look.label = '[b]CLICK AGAIN TO UNDO[/b]\n' .. last.short
+      look.color, look.font_color = CONFIRM_RED, WHITE
+    end
+  end
+  setBankButton('undoButton', look)
+end
+
+function undoPressed(obj, playerColor)
+  if not requireGame(playerColor) then return end
+  local last = undoHistory[#undoHistory]
+  if last == nil then
+    warn('Nothing to undo', playerColor)
+    return
+  end
+  if undoConfirming ~= last then
+    undoConfirming = last
+    showUndoButton()
+    warn('Click again to undo: ' .. last.text, playerColor)
+    Wait.time(function()
+      if undoConfirming == last then
+        undoConfirming = nil
+        showUndoButton()
+      end
+    end, UNDO_CONFIRM_SECONDS)
+    return
+  end
+  table.remove(undoHistory)
+  undoConfirming = nil
+  undoLast(last)
+  showUndoButton()
+end
+
+function undoLast(last)
+  for _, item in ipairs(last.money) do
+    gameEntities[item.target].treasury = gameEntities[item.target].treasury - item.value
+    gameEntities[item.source].treasury = gameEntities[item.source].treasury + item.value
+  end
+  incomePaid = last.incomePaid
+  insertToLog('Undone: ' .. last.text)
+  broadcastToAll('Undone: ' .. last.text, {1, 1, 1})
+  undoPrices(last.prices)
+  if last.marked ~= nil then
+    for i, company in ipairs(operated) do
+      if company == last.marked then table.remove(operated, i) break end
+    end
+  end
+  if last.sale ~= nil then
+    -- Selling again is a new sale, with its own price drop
+    if saleTracking ~= nil then saleTracking.sales[last.sale] = nil end
+    broadcastToAll('The shares stay where they are: move them back by hand', {1, 1, 1})
+  end
+  if last.round ~= nil then
+    currentRound, roundSet, operated = last.round.current, last.round.set, last.round.operated
+    orderAnnounceTicks = nil
+    Global.call('moveRoundMarker', {currentRound})
+  end
+  roundConfirming, pickingReceiver = false, false
+  pushRoundButton()
+  pushOperatingOrder()
+  updateTreasuryLabels()
+  updatePayments()
+end
+
+-- Puts each token back on its exact spot, unless somebody moved it since
+function undoPrices(prices)
+  local tokens = {}
+  for _, token in ipairs(readPriceTokens()) do
+    tokens[token.company] = tokens[token.company] or {}
+    table.insert(tokens[token.company], token)
+  end
+  for _, price in ipairs(prices) do
+    local list = tokens[price.company] or {}
+    local token = list[1]
+    -- The Bank's own move may still be under way
+    if #list == 1 and (token.column == price.to or token.object.isSmoothMoving()) then
+      token.object.setPositionSmooth({price.x, price.y + UNDO_DROP, price.z}, false, false)
+    else
+      warn('The ' .. gameEntities[price.company].name .. ' price token was moved: put it back on $' .. PRICE_TRACK[price.from] .. ' by hand')
+    end
+  end
+end
+
+UNDO_DROP = 0.1   -- above the spot, so a token lands on the pile it came from
 
 ----------------------------------------------------------------------------
 -- 7. Dividends
@@ -784,6 +943,7 @@ function payDividends(kind, playerColor)
     return
   end
 
+  startAction()
   local run = typedValue()
   local name = gameEntities[company].name
   local perShare, retained = payoutValues(kind, run)
@@ -813,6 +973,7 @@ function payDividends(kind, playerColor)
   operationValueClear()
   markOperated(company)
   payoutPriceMove(company, math.floor(perShare * 10 + 0.5))   -- a whole number, also in Lua 5.3+
+  finishAction(text, name .. ' ran ' .. money(run))
 end
 
 -- An independent railroad splits its revenue 50/50, with no rounding,
@@ -824,6 +985,7 @@ function payIndependent(independent, run, playerColor)
     warn(problem, playerColor)
     return
   end
+  startAction()
   transferFunds(run / 2, owner, BANK, nil, true)
   transferFunds(run / 2, independent, BANK, nil, true)
   local half = money(run / 2)
@@ -834,6 +996,7 @@ function payIndependent(independent, run, playerColor)
   incomePaid = false
   operationValueClear()
   markOperated(independent)
+  finishAction(text, gameEntities[independent].name .. ' ran ' .. money(run))
 end
 
 ----------------------------------------------------------------------------
@@ -965,6 +1128,7 @@ function buyIndependent(independent, corporation)
   local corporationName = gameEntities[corporation].name
   local state = independents[independent]
   state.status, state.boughtBy, state.funded = 'bought', corporation, true
+  clearUndo()
   local amount = gameEntities[independent].treasury
   if amount > 0 then transferFunds(amount, corporation, independent) end
   insertToLog(corporationName .. ' bought ' .. name)
@@ -983,6 +1147,7 @@ function startPhaseIII(parameters)
     return
   end
   phaseIII = true
+  clearUndo()
   insertToLog('Phase III started')
   broadcastToAll('Phase III: remove the private companies (the Mail Contract stays if a corporation owns it)')
   for independent = FIRST_PRIVATE, LAST_PRIVATE do
@@ -1129,6 +1294,7 @@ function buttonPressPrivateIncome(obj, playerColor)
     showIncomeButton(false)
   end
 
+  startAction()
   local lines, short = {}, {}
   local steamboatOwner = nil
   for _, item in ipairs(incomes) do
@@ -1140,6 +1306,7 @@ function buttonPressPrivateIncome(obj, playerColor)
     end
   end
   incomePaid = true
+  finishAction('Private income', 'private income')
   insertToLog('Private income: ' .. table.concat(short, ', '))
   broadcastToAll('Private income: ' .. table.concat(lines, '; '), {1, 1, 1})
   -- Rule notes, Steamboat Company: before a corporation buys it, its owner
@@ -1800,6 +1967,8 @@ function nextRoundPressed(parameters)
 end
 
 function advanceRound()
+  startAction()
+  undoAction.round = {current = currentRound, set = roundSet, operated = operated}
   local ended = roundName()
   if currentRound == 1 then
     endOfStockRoundPrices()
@@ -1825,6 +1994,7 @@ function advanceRound()
   operated = {}
   orderAnnounceTicks = currentRound > 1 and ORDER_ANNOUNCE_TICKS or nil
   pushOperatingOrder()
+  finishAction('End of ' .. ended, 'end of ' .. ended)
 end
 
 ----------------------------------------------------------------------------
@@ -1901,6 +2071,7 @@ function shiftPrices(moves)
           if other ~= company and spot.column == to then table.insert(others, spot) end
         end
         local spot = entrySpot(to, others)
+        recordPrice(company, token, to)
         spots[company] = {column = to, y = spot.y, z = spot.z}
         token.object.setPositionSmooth({spot.x, spot.y, spot.z}, false, false)
         if to == 1 then
@@ -2018,7 +2189,10 @@ function checkPresidentSales()
           if open == nil or open.seller ~= base.president then
             t.sales[company] = {seller = base.president, ticks = SALE_TIMEOUT_TICKS}
             insertToLog(seller .. ' (President) sold ' .. shares .. ' of ' .. name)
+            startAction()
+            undoAction.sale = company
             shiftPrices({{company = company, steps = -1, reason = seller .. ', the President, sold ' .. shares .. ': one column left (5.22)'}})
+            finishAction('The price drop of ' .. name .. ' after ' .. seller .. ' sold ' .. shares, name .. ' sale price drop')
           else
             open.ticks = SALE_TIMEOUT_TICKS
             insertToLog(seller .. ' (President) sold ' .. shares .. ' more of ' .. name .. ' in the same sale')
@@ -2137,6 +2311,7 @@ function markOperated(company)
     if other == company then return end
   end
   table.insert(operated, company)
+  if undoAction ~= nil then undoAction.marked = company end
   pushOperatingOrder()
   local waiting = waitingToOperate()
   local name = gameEntities[company].name
@@ -2201,7 +2376,7 @@ end
 
 -- Draws the bottom of the board:
 --   before a game: the number of players and the automatic setup switches
---   during a game: PRIVATE INCOME and NEW GAME
+--   during a game: PRIVATE INCOME, UNDO and NEW GAME
 --   after NEW GAME: the number of players, then YES / NO
 function showNewGameArea()
   local asking = pendingPlayerCount ~= nil
@@ -2215,8 +2390,10 @@ function showNewGameArea()
   end
   local playing = gameStarted and not asking and not choosing
   incomeConfirming = false
-  show('privateIncomeButton', playing, 'PRIVATE INCOME', {width = 3345, height = 430, color = TAN, font_color = INK})
-  show('newGameButton', playing, 'NEW GAME', {width = 1360, height = 430})
+  show('privateIncomeButton', playing, 'PRIVATE INCOME', {width = 1700, height = 430, color = TAN, font_color = INK})
+  show('newGameButton', playing, 'NEW GAME', {width = 1224, height = 430})
+  undoConfirming = nil
+  showUndoButton()
 
   for playerCount = 2, 5 do
     local i = playerCount - 2
@@ -2333,6 +2510,7 @@ function newGame(playerCount)
   operated = {}
   orderAnnounceTicks = nil
   saleTracking = nil
+  clearUndo()
   if not firstGame then Global.call('moveRoundMarker', {currentRound}) end
   pushRoundButton()
   pushOperatingOrder()

@@ -145,9 +145,14 @@ and let JR test it live before the next.
     Contract owned by a corporation) and their markers at phase IV.
 11. Game end (10.1, 10.3): after the bank breaks, say when the game ends,
     add the $500s set aside, and show final scores.
-12. Undo the last Bank action (JR wants it right after item 16). One payment
-    is already one log line; undo must also take back the price move, the
-    `operated` mark and `incomePaid`.
+12. Done (v0.26): UNDO button (Bank section 6b). An action (transfer, payout,
+    private income, end of a round, the price drop of a President's sale)
+    records its money, price tokens, `operated` mark, `incomePaid` and round
+    between `startAction` and `finishAction`; `undoHistory` keeps the last 20
+    (saved). New features that move money on a click must do the same: money
+    that moves outside an action clears the list (`recordMoney`), as it goes
+    with cards on the table (funding, purchase, draft, phase III). Cards and
+    shares never move back. A token moved by hand since stays, with a warning.
 13. Done (v0.26): private markers follow their card. When a Boomtown,
     Steamboat or Meat Packing card stays on a seat board or charter (Bank
     `checkPrivateMarkers`), Global `movePrivateMarkers` puts its markers on

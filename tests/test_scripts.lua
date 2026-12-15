@@ -197,7 +197,7 @@ do -- buttons are created in index order, so editButton hits the right button
   for i, button in ipairs(t.bank.buttons) do
     check(button.index == button.createdAs, 'bank button ' .. tostring(button.label) .. ' created at ' .. button.createdAs .. ' but index ' .. button.index)
   end
-  check(#t.bank.buttons == 57, 'bank has 57 buttons, got ' .. #t.bank.buttons)
+  check(#t.bank.buttons == 58, 'bank has 58 buttons, got ' .. #t.bank.buttons)
 end
 
 do -- a new table (no saved Bank state) waits for the number of players
@@ -748,6 +748,7 @@ local function priceToken(t, name, price, dz, dy)
     (t.env.TRACK_Z_TOP + t.env.TRACK_Z_BOTTOM) / 2 + (dz or 0))}
   token.getName = function() return name .. ' Token' end
   token.getPosition = function() return token.position end
+  token.isSmoothMoving = function() return token.moving == true end
   token.setPositionSmooth = function(p) token.position = vec(p[1], p[2], p[3]); token.moves = (token.moves or 0) + 1 end
   table.insert(t.world.allObjects, token)
   return token
@@ -2678,6 +2679,180 @@ do -- the order waits for the 5.52 price moves
   check(warnings(t, 'OR 2.1 order:') == 0, 'the countdown restarts when a token moves')
   tick(t, 2)
   check(warnings(t, 'OR 2.1 order: PR, NY') == 1, 'announced with the new prices')
+end
+
+local function undo(t) t.env.undoPressed(nil, 'Red'); t.env.undoPressed(nil, 'Red') end
+-- All the money, as one string
+local function moneyOf(t)
+  local list = {}
+  for entity = 1, 15 do table.insert(list, string.format('%g', treasury(t, entity))) end
+  return table.concat(list, ',')
+end
+
+do -- undo a transfer: the button, the confirmation, several steps back
+  local t = setupTable(4)
+  local b = button(t.bank, 'undoButton')
+  check(b.label == '[b]UNDO[/b]' and b.color == t.env.PALE and b.width > 0, 'a new game has nothing to undo, got ' .. b.label)
+  undo(t)
+  check(lastMessage(t):find('Nothing to undo', 1, true) ~= nil, 'and says so')
+  local start = moneyOf(t)
+  transfer(t, 1, 15, '50')
+  local one = moneyOf(t)
+  transfer(t, 2, 3, '20')
+  local two = moneyOf(t)
+  check(one ~= start and two ~= one, 'the money moved')
+  check(plain(t.bank, 'undoButton') == 'UNDO\n$20 Seat 2 to Seat 3' and b.color == t.env.TAN, 'the button names the last payment, got ' .. b.label)
+  t.env.undoPressed(nil, 'Red')
+  check(moneyOf(t) == two and b.color == t.env.CONFIRM_RED, 'the first click only asks')
+  check(lastMessage(t) == 'Red: Click again to undo: Transferred $20 from Seat 2 to Seat 3', 'and says what, got ' .. lastMessage(t))
+  t.world.timers[#t.world.timers]()
+  check(b.color == t.env.TAN, 'the question goes away')
+  -- A payment between the two clicks: the second click asks again
+  t.env.undoPressed(nil, 'Red')
+  transfer(t, 4, 15, '10')
+  local three = moneyOf(t)
+  check(b.color == t.env.TAN, 'a new payment cancels the question')
+  t.env.undoPressed(nil, 'Red')
+  check(moneyOf(t) == three, 'a new payment is never undone by the old question')
+  t.env.undoPressed(nil, 'Red')
+  check(moneyOf(t) == two and logHas(t, 'Undone: Transferred $10 from Seat 4 to BANK'), 'undone, and in the log')
+  undo(t)
+  check(moneyOf(t) == one, 'then the one before')
+  check(label(t.seats[2], 'moneyLabel'):find(tostring(treasury(t, 2)), 1, true) ~= nil, 'the boards show it')
+  undo(t)
+  check(moneyOf(t) == start and b.color == t.env.PALE, 'back to the start, nothing left')
+  -- A payment that fails leaves nothing to undo
+  transfer(t, 1, 15, '9999')
+  check(#t.env.undoHistory == 0 and t.env.undoAction == nil, 'a refused payment is not recorded')
+  for _ = 1, 25 do transfer(t, 15, 1, '10') end
+  check(#t.env.undoHistory == t.env.UNDO_LIMIT, 'the list has a limit')
+  -- Saved and loaded
+  local before = moneyOf(t)
+  local t2 = setupTable(0)
+  t2.env.onLoad(t.env.onSave())
+  check(plain(t2.bank, 'undoButton') == 'UNDO\n$10 BANK to Seat 1', 'the list is loaded, got ' .. label(t2.bank, 'undoButton'))
+  undo(t2)
+  check(treasury(t2, 1) == treasury(t, 1) - 10 and moneyOf(t) == before, 'and can be undone')
+  t.env.newGame(4)
+  check(#t.env.undoHistory == 0 and b.color == t.env.PALE, 'a new game clears the list')
+  t.env.buttonPressNewGame()
+  check(b.width == 0, 'hidden while choosing the players')
+end
+
+do -- undo a payout: the money, the price token, the mark and the income
+  local t = setupTable(4)
+  sharesOnCharters(t)
+  moveShares(t, 12, 1, 'PR President Share', 1)
+  moveShares(t, 12, 2, 'PR Share', 3)
+  local pr = priceToken(t, 'PR', 100, -0.4)
+  priceToken(t, 'NY', 90)
+  tick(t, 3)
+  endRound(t); tick(t, 8)
+  t.env.incomePaid = true
+  local before, x, z = moneyOf(t), pr.position.x, pr.position.z
+  local panel = orderPanel(t)
+  pays(t, 12, '200', 'payFullDividends')
+  check(moneyOf(t) ~= before and #t.env.operated == 1 and pr.position.x ~= x and not t.env.incomePaid, 'PR paid')
+  check(plain(t.bank, 'undoButton') == 'UNDO\nPR ran $200', 'the button names the payout')
+  tick(t, 3)
+  undo(t); tick(t, 3)
+  check(moneyOf(t) == before, 'everybody gives the dividends back')
+  check(pr.position.x == x and pr.position.z == z, 'the token is back on its exact spot')
+  check(#t.env.operated == 0 and orderPanel(t) == panel, 'PR has not operated, got ' .. orderPanel(t))
+  check(t.env.incomePaid == true, 'the private income counts as paid again')
+  -- At once, while the token still slides and is not in its new column yet
+  pays(t, 12, '0', 'withholdDividends')
+  pr.position.x, pr.moving = x, true
+  local moves = pr.moves
+  undo(t)
+  check(pr.moves == moves + 1 and pr.position.x == x, 'a token still moving is sent back')
+  pr.moving = false; tick(t, 3)
+  -- Somebody moved the token since: it stays, with a warning
+  pays(t, 12, '0', 'withholdDividends'); tick(t, 3)
+  moveToPrice(t, pr, 150); tick(t, 3)
+  moves = pr.moves
+  undo(t)
+  check(pr.moves == moves and warnings(t, 'The PR price token was moved: put it back on $100 by hand') == 1, 'a token moved by hand stays')
+  check(moneyOf(t) == before, 'the money comes back all the same')
+  -- A mark made by hand before the payout stays
+  moveToPrice(t, pr, 100); tick(t, 3)
+  t.env.markOperated(12)
+  pays(t, 12, '0', 'withholdDividends'); tick(t, 3)
+  undo(t)
+  check(#t.env.operated == 1, 'the payout did not make that mark')
+end
+
+do -- undo the end of a round, with its 5.52 price moves
+  local t = setupTable(4)
+  sharesOnCharters(t)
+  local pr, ny = priceToken(t, 'PR', 100), priceToken(t, 'NY', 100, -0.75)
+  moveShares(t, 12, 16, 'PR Share', 1); moveShares(t, 11, 16, 'NY Share', 1)
+  tick(t, 3)
+  local function spots() return table.concat({pr.position.x, pr.position.z, ny.position.x, ny.position.z}, ',') end
+  local before = spots()
+  local function round() return plain(t.map, 'roundButton') end
+  endRound(t); tick(t, 3)
+  check(spots() ~= before and round() == 'END OR 1.1', 'OR 1.1, prices moved')
+  undo(t); tick(t, 8)
+  check(spots() == before and round() == 'END STOCK ROUND 1', 'back in the Stock Round with its prices, got ' .. round())
+  local call = t.world.setupCalls[#t.world.setupCalls]
+  check(call.name == 'moveRoundMarker' and call.playerCount == 1, 'the Round marker goes back')
+  check(orderPanel(t) == '' and warnings(t, 'OR 1.1 order:') == 0, 'no order in a Stock Round')
+  -- The marks of the round come back
+  endRound(t); tick(t, 3)
+  pays(t, 12, '0', 'withholdDividends'); tick(t, 3)
+  endRound(t)
+  check(#t.env.operated == 0 and round() == 'END OR 1.2', 'OR 1.2')
+  t.env.nextRoundPressed({'Red'})
+  undo(t)
+  check(round() == 'END OR 1.1' and #t.env.operated == 1 and t.env.operated[1] == 12, 'OR 1.1 again, PR has operated, got ' .. round())
+  local told = warnings(t, ' order:')
+  tick(t, 8)
+  check(warnings(t, ' order:') == told, 'the order of OR 1.1 is not announced again')
+  undo(t)
+  check(#t.env.operated == 0, 'then the payout')
+end
+
+do -- undo the price drop of a President's sale
+  local t = setupTable(4)
+  sharesOnCharters(t)
+  local pr = priceToken(t, 'PR', 100)
+  moveShares(t, 12, 1, 'PR President Share', 1); moveShares(t, 12, 1, 'PR Share', 4)
+  tick(t, 3)
+  moveShares(t, 1, 16, 'PR Share', 1); tick(t, 3)
+  check(t.env.sharePrice(12) == 90 and plain(t.bank, 'undoButton') == 'UNDO\nPR sale price drop', 'the sale can be undone, got ' .. label(t.bank, 'undoButton'))
+  undo(t); tick(t, 3)
+  check(t.env.sharePrice(12) == 100, 'the price is back')
+  check(warnings(t, 'The shares stay where they are') == 1, 'the players move the shares')
+  moveShares(t, 1, 16, 'PR Share', 1); tick(t, 3)
+  check(t.env.sharePrice(12) == 90, 'the next sale drops the price again')
+end
+
+do -- undo the private income and an independent's run; what clears the list
+  local t = setupTable(4)
+  tick(t)
+  table.insert(t.zones[1].cards, card('Lake Shore Line')); table.insert(t.zones[3].cards, card('Big 4'))
+  transfer(t, 1, 15, '10')
+  tick(t, 3)
+  check(t.env.independents[13].funded and #t.env.undoHistory == 0, 'funding an independent clears the list')
+  local before = moneyOf(t)
+  t.env.buttonPressPrivateIncome(nil, 'Red')
+  check(treasury(t, 1) == 405 and plain(t.bank, 'undoButton') == 'UNDO\nprivate income', 'income paid, got ' .. treasury(t, 1))
+  undo(t)
+  check(moneyOf(t) == before and not t.env.incomePaid, 'income undone; it can be paid again at once')
+  t.env.buttonPressPrivateIncome(nil, 'Red')
+  check(moneyOf(t) ~= before, 'and is')
+  undo(t)
+  pays(t, 13, '40', 'payHalfDividends')
+  check(moneyOf(t) ~= before and plain(t.bank, 'undoButton') == 'UNDO\nB4 ran $40', 'Big 4 ran')
+  undo(t)
+  check(moneyOf(t) == before, 'both halves come back')
+  transfer(t, 13, 15, '40'); transfer(t, 1, 15, '10')
+  removeCard(t.zones[3], 'Big 4'); table.insert(t.zones[12].cards, card('Big 4')); tick(t, 3)
+  check(t.env.independents[13].status == 'bought' and #t.env.undoHistory == 0, 'a purchase clears the list, also with an empty treasury')
+  transfer(t, 1, 15, '10')
+  t.env.startPhaseIII({'Red'})
+  check(#t.env.undoHistory == 0, 'phase III clears the list')
 end
 
 print(string.format('%d passed, %d failed', passed, failures))

@@ -133,6 +133,15 @@ A seleção é uma só para todos os jogadores.
   - Se um preço muda durante a OR, a ordem das que ainda não operaram muda junto.
   - Ao encerrar a OR, o pedido de confirmação diz quem ainda não operou.
 
+## Desfazer (UNDO)
+
+O botão UNDO, embaixo no The Bank, desfaz a última ação e mostra qual é ela. O primeiro clique pergunta (o botão fica vermelho); o segundo desfaz. Dá para voltar várias ações, uma por vez, até 20.
+
+- Desfaz pagamentos, dividendos (com a ficha de preço e a marca "done" da companhia), a renda das privadas, o fim de uma rodada e a queda de preço da venda do presidente.
+- As cartas e ações não voltam sozinhas: mova à mão. Se alguém moveu a ficha de preço depois, o Bank avisa em que preço colocá-la.
+- O log guarda a ação e a linha "Undone".
+- Não dá para voltar além do dinheiro inicial ou da compra da Big 4 ou da Michigan Southern, do começo da fase III ou de um jogo novo.
+
 ## Versões
 
 A versão muda só quando um lote vai para o Workshop. Entre uploads, os builds usam a próxima versão e sobrescrevem a pasta `Save Games/<versão> - Em desenvolvimento`.
