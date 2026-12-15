@@ -13,7 +13,7 @@
 --   8. Game log
 --   9. Zones and share counting (9b holding and certificate limits,
 --      9c presidents, 9d share prices, 9e rounds, 9f price moves,
---      9g President sales, 9h operating order)
+--      9g share trades, 9h operating order)
 --  10. New game
 --
 -- TODO Add scripted Train Limits
@@ -121,6 +121,18 @@ end
 function money(value)
   if value == math.floor(value) then return string.format('$%d', value) end
   return '$' .. value
+end
+
+-- '1 PR share', '2 PR shares'
+function sharesText(count, name)
+  return count .. ' ' .. name .. (count == 1 and ' share' or ' shares')
+end
+
+-- Where a share lies, in words
+function holderName(holder)
+  if holder == STOCK_MARKET then return 'the Stock Market' end
+  if isCompany(holder) then return 'the ' .. gameEntities[holder].name .. ' charter' end
+  return gameEntities[holder].name
 end
 
 -- Holders are the entities with a zone where share cards are counted
@@ -368,6 +380,7 @@ function onSave()
     operated = operated,
     undoHistory = undoHistory,
     launched = launchedList(),
+    tradeReturns = tradeReturns,
     gameStarted = gameStarted,
     autoSetup = autoSetup,
     autoDraft = autoDraft,
@@ -398,6 +411,7 @@ function onLoad(saved_data)
     roundSet = loaded_data.roundSet or 1
     operated = loaded_data.operated or {}
     undoHistory = loaded_data.undoHistory or {}
+    tradeReturns = loaded_data.tradeReturns or {}
     launched, launchedUnknown = {}, loaded_data.launched == nil
     for _, company in ipairs(loaded_data.launched or {}) do launched[company] = true end
     gameStarted = loaded_data.gameStarted ~= false  -- saves before v0.21 had a game going
@@ -433,7 +447,7 @@ function refresh()
     checkPrivateMarkers()
   end
   checkPrices()
-  checkPresidentSales()
+  checkShareTrades()
   checkOperatingOrder()
   updatePayments()
   privateIncomeTooltipUpdate()
@@ -811,7 +825,7 @@ end
 -- 6b. Undo
 --
 -- Each action (a transfer, a payout, the private income, the end of a round,
--- the price drop of a President's sale) records what it changes between
+-- a share trade with its price drop, a launch) records what it changes between
 -- startAction and finishAction. The UNDO button takes back the last one:
 -- the money, the price tokens, the mark in the operating order, the round.
 -- A first click names the action and asks to confirm. The log keeps both
@@ -917,10 +931,13 @@ function undoLast(last)
       if company == last.marked then table.remove(operated, i) break end
     end
   end
-  if last.sale ~= nil then
-    -- Selling again is a new sale, with its own price drop
-    if saleTracking ~= nil then saleTracking.sales[last.sale] = nil end
-    broadcastToAll('The shares stay where they are: move them back by hand', {1, 1, 1})
+  -- Selling again is a new sale, with its own price drop
+  if last.sale ~= nil and saleTracking ~= nil then saleTracking.sales[last.sale] = nil end
+  if last.trade ~= nil then
+    local trade = last.trade
+    table.insert(tradeReturns, {company = trade.company, from = trade.to, to = trade.from, count = trade.count})
+    broadcastToAll('Now move ' .. sharesText(trade.count, gameEntities[trade.company].name) .. ' back from ' ..
+      holderName(trade.to) .. ' to ' .. holderName(trade.from) .. ': no money moves', {1, 1, 1})
   end
   if last.launch ~= nil then
     -- Back to choosing the price
@@ -1990,6 +2007,12 @@ function priceOrder()
   return list
 end
 
+-- False while the company's token is held, doubled or on its way to a column
+function priceSettled(company)
+  local t = priceTracking
+  return t ~= nil and t.seen[company] == t.confirmed[company] and t.stable[company] >= OWNER_STABLE_TICKS
+end
+
 -- Each refresh: read the track, log each price that settled at a new column
 function checkPrices()
   local tokens, held = readPriceTokens()
@@ -2126,6 +2149,7 @@ function advanceRound()
     currentRound, roundSet = 1, roundSet + 1
   end
   if saleTracking ~= nil then saleTracking.sales = {} end
+  tradeReturns = {}
   insertToLog(ended .. ' ends. ' .. roundName() .. ' begins')
   local line = roundName() .. ' begins'
   if currentRound > 1 then
@@ -2301,36 +2325,168 @@ function endOfStockRoundPrices()
 end
 
 ----------------------------------------------------------------------------
--- 9g. President sales (rule 5.22)
+-- 9g. Share trades (rules 5.21 to 5.23, 5.32, 5.33, 6.88)
 --
--- In a Stock Round, when shares go from the President's seat to the Stock
--- Market, the price moves one column left, once per sale. A sale lasts the
--- seller's turn: more shares of that corporation are the same sale until
--- another seat's shares change, the seller buys, the round ends, or
--- SALE_TIMEOUT_TICKS pass with nothing new. The Bank compares each settled
--- state with the last one where all ten shares were on the table (none in a
--- hand), so a share carried slowly to the market still counts.
+-- The money of a trade follows the cards:
+--   seat -> Stock Market      the bank pays the seller, in any round (in an OR
+--                             a President sells for a forced train, 6.88)
+--   Stock Market -> seat      the buyer pays the bank, in a Stock Round
+--   charter -> seat           the buyer pays the corporation, in a Stock Round
+-- Between seats (a Presidency swap) and back to a charter no money moves, and
+-- the two shares of a launched President certificate are paid by the launch.
+-- When the President sells, the price then moves one column left, once per
+-- sale. A sale lasts the seller's turn: more shares of that corporation are
+-- the same sale, at the same price, until another seat's shares change, the
+-- seller buys, the round ends, or SALE_TIMEOUT_TICKS pass with nothing new.
+-- The Bank compares each settled state with the last one where all ten shares
+-- were on the table (none in a hand), so a share carried slowly still counts.
+-- After an UNDO, or a purchase nobody could pay, the shares are on the wrong
+-- board: tradeReturns holds the way back, which then moves no money.
 ----------------------------------------------------------------------------
 
 SALE_TIMEOUT_TICKS = 120   -- 60 seconds
 
-saleTracking = nil   -- {seen, stable, baseline, window} per company
+saleTracking = nil   -- {seen, stable, baseline, sales} per company
+tradeReturns = {}    -- {{company, from, to, count}, ...}: moves to ignore; saved
 
 local function holdings(company)
-  local state = {seats = {}, total = 0, president = presidentSeat(company)}
+  local state = {count = {}, total = 0, president = presidentSeat(company)}
   for _, holder in ipairs(shareHolders()) do
     local n = shareCounts[holder] and shareCounts[holder][company] or 0
     state.total = state.total + n
-    if isSeat(holder) then state.seats[holder] = n end
+    state.count[holder] = n
   end
-  state.market = shareCounts[STOCK_MARKET] and shareCounts[STOCK_MARKET][company] or 0
-  local key = {state.market, tostring(state.president)}
-  for seat = FIRST_SEAT, LAST_SEAT do table.insert(key, state.seats[seat] or 0) end
+  local certificate = gameEntities[company].name .. ' President Share'
+  state.certificateHome = zoneCardNames[company] ~= nil and zoneCardNames[company][certificate] == true
+  local key = {tostring(state.president)}
+  for _, holder in ipairs(shareHolders()) do table.insert(key, state.count[holder]) end
   state.key = table.concat(key, ',')
   return state
 end
 
-function checkPresidentSales()
+-- The trades between two settled states: {{from, to, count}, ...}. Returns
+-- nil when several seats traded at once and it is not clear who did what.
+local function tradesBetween(company, before, now)
+  local change = {}
+  for _, holder in ipairs(shareHolders()) do change[holder] = now.count[holder] - before.count[holder] end
+  if before.certificateHome and before.president == nil and now.president ~= nil then
+    change[now.president], change[company] = change[now.president] - 2, change[company] + 2
+  end
+  for i = #tradeReturns, 1, -1 do
+    local back = tradeReturns[i]
+    if back.company == company then
+      local n = math.max(0, math.min(back.count, -change[back.from], change[back.to]))
+      change[back.from], change[back.to] = change[back.from] + n, change[back.to] - n
+      back.count = back.count - n
+      if n > 0 then
+        printToAll(sharesText(n, gameEntities[company].name) .. ' back from ' .. holderName(back.from) .. ' to ' .. holderName(back.to) .. ': no money moves', {1, 1, 1})
+      end
+      if back.count == 0 then table.remove(tradeReturns, i) end
+    end
+  end
+  local trades, sellers, buyers, sold, bought = {}, {}, {}, 0, 0
+  for seat = FIRST_SEAT, LAST_SEAT do
+    if change[seat] < 0 then
+      table.insert(sellers, seat)
+      sold = sold - change[seat]
+    elseif change[seat] > 0 then
+      table.insert(buyers, seat)
+      bought = bought + change[seat]
+    end
+  end
+  local toMarket, fromMarket, fromCharter = change[STOCK_MARKET], -change[STOCK_MARKET], -change[company]
+  if toMarket > 0 and #sellers > 0 then
+    if #sellers > 1 and sold ~= toMarket then return nil end
+    for _, seat in ipairs(sellers) do
+      table.insert(trades, {from = seat, to = STOCK_MARKET, count = math.min(-change[seat], toMarket)})
+    end
+  end
+  local offered = math.max(0, fromMarket) + math.max(0, fromCharter)
+  if offered > 0 and #buyers > 0 then
+    if #buyers > 1 and (bought ~= offered or (fromMarket > 0 and fromCharter > 0)) then return nil end
+    for _, seat in ipairs(buyers) do
+      local left = change[seat]
+      for _, source in ipairs({STOCK_MARKET, company}) do
+        local n = math.min(left, math.max(0, -change[source]))
+        if n > 0 then table.insert(trades, {from = source, to = seat, count = n}) end
+        left = left - n
+      end
+    end
+  end
+  return trades
+end
+
+local function sellShares(company, trade, before)
+  local t, name, seller = saleTracking, gameEntities[company].name, gameEntities[trade.from].name
+  local byPresident = trade.from == before.president
+  local open = t.sales[company]
+  if open ~= nil and open.seller ~= trade.from then open = nil end
+  local price = open and open.price or sharePrice(company)
+  local shares = sharesText(trade.count, name)
+  local text = seller .. (byPresident and ' (President)' or '') .. ' sold ' .. shares
+  startAction()
+  undoAction.trade = {company = company, from = trade.from, to = trade.to, count = trade.count}
+  if price == nil then
+    text = text .. ', not paid: ' .. name .. ' has no share price'
+  else
+    transferFunds(trade.count * price, trade.from, BANK, nil, true)
+    text = text .. ' for ' .. money(trade.count * price)
+  end
+  if open ~= nil then text = text .. ', in the same sale' end
+  insertToLog(text)
+  broadcastToAll(text, price ~= nil and {1, 1, 1} or {1, 0.4, 0.4})
+  if byPresident then
+    if open == nil then
+      undoAction.sale = company
+      t.sales[company] = {seller = trade.from, price = price, ticks = SALE_TIMEOUT_TICKS}
+      shiftPrices({{company = company, steps = -1, reason = seller .. ', the President, sold shares: one column left (5.22)'}})
+    else
+      open.ticks = SALE_TIMEOUT_TICKS
+      broadcastToAll(name .. ': the price moves only once in a sale (5.22)', {1, 1, 1})
+    end
+  end
+  finishAction(text, seller .. ' sold ' .. trade.count .. ' ' .. name)
+end
+
+local function buyShares(company, trade)
+  local name, buyer = gameEntities[company].name, gameEntities[trade.to].name
+  local price, shares = sharePrice(company), sharesText(trade.count, name)
+  local receiver = trade.from == STOCK_MARKET and BANK or company
+  if price == nil or price == 0 then
+    warn(buyer .. ' took ' .. shares .. ', but ' .. name .. ' has no share price: pay by hand')
+    return
+  end
+  local cost = trade.count * price
+  if gameEntities[trade.to].treasury < cost then
+    table.insert(tradeReturns, {company = company, from = trade.to, to = trade.from, count = trade.count})
+    local text = buyer .. ' cannot pay ' .. money(cost) .. ' for ' .. shares .. ' (it has ' .. money(gameEntities[trade.to].treasury) .. ')'
+    insertToLog(text)
+    warn(text .. '. Put the shares back')
+    return
+  end
+  startAction()
+  undoAction.trade = {company = company, from = trade.from, to = trade.to, count = trade.count}
+  transferFunds(cost, receiver, trade.to, nil, true)
+  local text = buyer .. ' bought ' .. shares .. ' for ' .. money(cost) ..
+    (receiver == BANK and ' from the Stock Market' or ', paid to ' .. name)
+  insertToLog(text)
+  broadcastToAll(text, {1, 1, 1})
+  finishAction(text, buyer .. ' bought ' .. trade.count .. ' ' .. name)
+end
+
+-- Another seat's shares changed, or a seller bought: those sales are over
+local function endSales(before, now)
+  for seat = FIRST_SEAT, LAST_SEAT do
+    local n, had = now.count[seat], before.count[seat]
+    if n ~= had then
+      for company, open in pairs(saleTracking.sales) do
+        if seat ~= open.seller or n > had then saleTracking.sales[company] = nil end
+      end
+    end
+  end
+end
+
+function checkShareTrades()
   if not gameStarted then
     saleTracking = nil
     return
@@ -2349,46 +2505,30 @@ function checkPresidentSales()
       t.seen[company], t.stable[company] = now.key, OWNER_STABLE_TICKS
       if now.total == 10 then t.baseline[company] = now end
     else
-      if now.key == (t.seen[company] or '') then
+      if now.key == t.seen[company] then
         t.stable[company] = t.stable[company] + 1
       else
         t.seen[company], t.stable[company] = now.key, 1
       end
-      local base = t.baseline[company]
-      if t.stable[company] == OWNER_STABLE_TICKS and now.total == 10 then
-        -- Another seat's shares changed, or a seller bought: those sales are over
-        if base ~= nil then
-          for seat, n in pairs(now.seats) do
-            local before = base.seats[seat] or 0
-            if n ~= before then
-              for other, open in pairs(t.sales) do
-                if seat ~= open.seller or n > before then t.sales[other] = nil end
-              end
-            end
-          end
-        end
-        if base ~= nil and now.market > base.market and base.president ~= nil
-            and now.seats[base.president] < base.seats[base.president]
-            and currentRound == 1 and not draftRunning then
-          local sold = now.market - base.market
-          local shares = sold == 1 and '1 share' or (sold .. ' shares')
-          local seller = gameEntities[base.president].name
-          local name = gameEntities[company].name
-          local open = t.sales[company]
-          if open == nil or open.seller ~= base.president then
-            t.sales[company] = {seller = base.president, ticks = SALE_TIMEOUT_TICKS}
-            insertToLog(seller .. ' (President) sold ' .. shares .. ' of ' .. name)
-            startAction()
-            undoAction.sale = company
-            shiftPrices({{company = company, steps = -1, reason = seller .. ', the President, sold ' .. shares .. ': one column left (5.22)'}})
-            finishAction('The price drop of ' .. name .. ' after ' .. seller .. ' sold ' .. shares, name .. ' sale price drop')
-          else
-            open.ticks = SALE_TIMEOUT_TICKS
-            insertToLog(seller .. ' (President) sold ' .. shares .. ' more of ' .. name .. ' in the same sale')
-            broadcastToAll(name .. ': ' .. seller .. ' sold ' .. shares .. ' more in the same sale: the price moves only once (5.22)', {1, 1, 1})
-          end
-        end
+      local before = t.baseline[company]
+      local settled = t.stable[company] >= OWNER_STABLE_TICKS and now.total == 10
+      if settled and before == nil then
         t.baseline[company] = now
+      elseif settled and now.key ~= before.key and priceSettled(company) then
+        t.baseline[company] = now
+        endSales(before, now)
+        local trades = {}
+        if not draftRunning then trades = tradesBetween(company, before, now) end
+        if trades == nil then
+          warn('Several players moved ' .. gameEntities[company].name .. ' shares at once: pay those trades by hand')
+        end
+        for _, trade in ipairs(trades or {}) do
+          if trade.to == STOCK_MARKET then
+            sellShares(company, trade, before)
+          elseif currentRound == 1 then
+            buyShares(company, trade)
+          end
+        end
       end
     end
   end
@@ -2701,6 +2841,7 @@ function newGame(playerCount)
   saleTracking = nil
   -- Certificates still on the seats from the game before: not a launch
   launched, launchedUnknown = {}, false
+  tradeReturns = {}
   for company = FIRST_COMPANY, LAST_COMPANY do
     if presidentSeat(company) ~= nil then launched[company] = true end
   end

@@ -143,11 +143,21 @@ Ponha o certificado de Presidente no tabuleiro de um assento. O Bank seleciona a
 
 Os preços que o jogador não pode pagar ficam claros. "BY HAND" não move nada: o dinheiro e a ficha ficam com vocês. Escolheu o preço errado? UNDO devolve tudo e mostra os preços de novo.
 
+## Compra e venda de ações
+
+Arraste a carta da ação; o dinheiro vai sozinho, cerca de um segundo depois, pelo preço atual:
+
+- do assento para a Stock Market: o banco paga o vendedor (5.21). Vale também numa OR, quando o presidente vende para comprar um trem obrigatório (6.88);
+- da Stock Market para o assento: o jogador paga o banco (5.32);
+- da carta da companhia para o assento: o jogador paga a companhia (5.33).
+
+Todas as ações de uma mesma venda recebem o mesmo preço, mesmo arrastadas uma a uma; depois o preço cai se quem vendeu é o presidente. Trocas entre jogadores (mudança de presidente) não movem dinheiro. Se o jogador não pode pagar, o Bank avisa e pede para devolver a ação. Arrastou por engano? Aperte UNDO primeiro e depois devolva a ação: a volta não move dinheiro.
+
 ## Desfazer (UNDO)
 
 O botão UNDO, embaixo no The Bank, desfaz a última ação e mostra qual é ela. O primeiro clique pergunta (o botão fica vermelho); o segundo desfaz. Dá para voltar várias ações, uma por vez, até 20.
 
-- Desfaz pagamentos, o lançamento de uma companhia, dividendos (com a ficha de preço e a marca "done" da companhia), a renda das privadas, o fim de uma rodada e a queda de preço da venda do presidente.
+- Desfaz pagamentos, compras e vendas de ações, o lançamento de uma companhia, dividendos (com a ficha de preço e a marca "done" da companhia), a renda das privadas, o fim de uma rodada e a queda de preço da venda do presidente.
 - As cartas e ações não voltam sozinhas: mova à mão. Se alguém moveu a ficha de preço depois, o Bank avisa em que preço colocá-la.
 - O log guarda a ação e a linha "Undone".
 - Não dá para voltar além do dinheiro inicial ou da compra da Big 4 ou da Michigan Southern, do começo da fase III ou de um jogo novo.

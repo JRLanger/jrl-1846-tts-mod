@@ -148,6 +148,8 @@ and let JR test it live before the next.
 10. Phase changes (6.82, 9): detect the first train of a new phase leaving the
     board, announce its effects, remove the privates at phase III (not a Mail
     Contract owned by a corporation) and their markers at phase IV.
+    Then take the PHASE III buttons off the Big 4 and Michigan Southern
+    boards (JR's request).
 11. Game end (10.1, 10.3): after the bank breaks, say when the game ends,
     add the $500s set aside, and show final scores.
 12. Done (v0.26): UNDO button (Bank section 6b). An action (transfer, payout,
@@ -167,15 +169,17 @@ and let JR test it live before the next.
     private is sold in the draft (3.2), and the automatic draft already
     charges; players never trade privates (11). A corporation buys one at an
     agreed price (6.91), paid with PAYS ANOTHER.
-15. Pay for share sales and purchases (JR's request; do it with or after
-    item 8). The Bank sees shares move between zones and knows the price:
-    a sale to the Stock Market pays the seller the price before any 5.22
-    drop (5.21); a share taken from the Stock Market charges the buyer for
-    the Bank (5.32); one taken from a charter pays that corporation (5.33);
-    a President certificate at launch costs twice the par into the
-    treasury (5.34, item 8). Warn when a buyer cannot pay. Players never
-    trade with each other (11); the President swap moves no money. A share
-    moved by mistake gets paid; moving it back is a new trade until item 12.
+15. Done (v0.26): share trades are paid (Bank section 9g, `checkShareTrades`).
+    Each company's settled shares are compared with the last settled state:
+    seat to Stock Market pays the seller (any round: 6.88), Stock Market to
+    seat pays the bank and charter to seat pays the corporation (Stock Round
+    only). Seat to seat and back to a charter move no money; the launch pays
+    for the President certificate. Shares of one sale get one price. It waits
+    while the price token moves (`priceSettled`). `tradeReturns` (saved,
+    cleared each round) are shares to put back after an UNDO or a purchase
+    nobody could pay. Two unclear trades in the same second: pay by hand.
+    Known gap: if a President swaps the certificate before selling, the
+    price does not drop, as the seller is no longer the President.
 16. Done (v0.26): new Bank board (JR's request). One selection drives every
     payment (section 5): `selectEntity` puts a gold frame on a seat or company,
     which stays selected; `updatePayments` redraws the buttons with the result

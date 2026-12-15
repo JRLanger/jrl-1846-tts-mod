@@ -1097,14 +1097,14 @@ do -- President sales (5.22)
   moveShares(t, 1, 16, 'PR Share', 1)        -- the President sells one
   tick(t, 3)
   check(priceAt(t, pr) == 90, 'a President sale: one left, got ' .. tostring(priceAt(t, pr)))
-  check(warnings(t, 'PR: Seat 1, the President, sold 1 share: one column left (5.22)') == 1, 'says who sold how many and why')
-  check(logHas(t, 'Seat 1 (President) sold 1 share of PR'), 'the sale is logged')
+  check(warnings(t, 'PR: Seat 1, the President, sold shares: one column left (5.22)') == 1, 'says who sold how many and why')
+  check(logHas(t, 'Seat 1 (President) sold 1 PR share for $100'), 'the sale is logged')
   tick(t, 40)                                -- 20 seconds to drag the next one
   moveShares(t, 1, 16, 'PR Share', 1)        -- a second share, dragged on its own
   tick(t, 3)
   check(priceAt(t, pr) == 90, 'a share dragged later in the same turn moves nothing more')
-  check(warnings(t, 'PR: Seat 1 sold 1 share more in the same sale: the price moves only once (5.22)') == 1, 'says the price moves once')
-  check(logHas(t, 'Seat 1 (President) sold 1 share more of PR in the same sale'), 'and logs it')
+  check(warnings(t, 'PR: the price moves only once in a sale (5.22)') == 1, 'says the price moves once')
+  check(logHas(t, 'Seat 1 (President) sold 1 PR share for $100, in the same sale'), 'and logs it')
   -- The next player acts (here Seat 3 sells NY): the sale is over
   moveShares(t, 3, 16, 'NY Share', 1)
   tick(t, 3)
@@ -1125,20 +1125,21 @@ do -- President sales (5.22)
   tick(t, 3)
   moveShares(t, 1, 16, 'PR Share', 2)
   tick(t, 3)
-  check(priceAt(t, pr) == 60 and warnings(t, 'PR: Seat 1, the President, sold 2 shares: one column left') == 1, 'after buying, two shares at once: one column, got ' .. tostring(priceAt(t, pr)))
+  check(priceAt(t, pr) == 60 and logHas(t, 'Seat 1 (President) sold 2 PR shares for $140'), 'after buying, two shares at once: one column, got ' .. tostring(priceAt(t, pr)))
   moveShares(t, 16, 1, 'PR Share', 1)        -- buys one back from the Stock Market
   tick(t, 3)
   moveShares(t, 1, 16, 'PR Share', 1)
   tick(t, 3)
   check(priceAt(t, pr) == 50, 'a new sale moves again, got ' .. tostring(priceAt(t, pr)))
   check(warnings(t, 'the President, sold') == 5, 'five President sales')
-  -- Not in an OR (issuing shares goes to the Stock Market too)
+  -- In an OR too: a President raises cash for a forced train (6.88)
+  moveShares(t, 16, 1, 'PR Share', 1); tick(t, 3)   -- a share to sell
   endRound(t)
   tick(t, 3)
-  local moves = pr.moves
-  moveShares(t, 1, 16, 'PR President Share', 1)   -- not legal, but no sale in an OR moves the price
+  local price, cash = priceAt(t, pr), treasury(t, 1)
+  moveShares(t, 1, 16, 'PR Share', 1)
   tick(t, 3)
-  check(pr.moves == moves, 'no President sale move in an OR')
+  check(priceAt(t, pr) < price and treasury(t, 1) == cash + price, 'a President sale in an OR pays and moves the price')
 end
 
 do -- a President sale ends after SALE_TIMEOUT_TICKS with nothing new
@@ -2825,12 +2826,16 @@ do -- undo the price drop of a President's sale
   moveShares(t, 12, 1, 'PR President Share', 1); moveShares(t, 12, 1, 'PR Share', 4)
   tick(t, 3)
   moveShares(t, 1, 16, 'PR Share', 1); tick(t, 3)
-  check(t.env.sharePrice(12) == 90 and plain(t.bank, 'undoButton') == 'UNDO\nPR sale price drop', 'the sale can be undone, got ' .. label(t.bank, 'undoButton'))
+  check(t.env.sharePrice(12) == 90 and plain(t.bank, 'undoButton') == 'UNDO\nSeat 1 sold 1 PR', 'the sale can be undone, got ' .. label(t.bank, 'undoButton'))
   undo(t); tick(t, 3)
   check(t.env.sharePrice(12) == 100, 'the price is back')
-  check(warnings(t, 'The shares stay where they are') == 1, 'the players move the shares')
+  check(warnings(t, 'Now move 1 PR share back from the Stock Market to Seat 1: no money moves') == 1, 'the players move the shares')
+  moveShares(t, 16, 1, 'PR Share', 1); tick(t, 3)
   moveShares(t, 1, 16, 'PR Share', 1); tick(t, 3)
   check(t.env.sharePrice(12) == 90, 'the next sale drops the price again')
+  undo(t); tick(t, 3)
+  moveShares(t, 1, 16, 'PR Share', 1); tick(t, 3)
+  check(t.env.sharePrice(12) == 90, 'also with the first share still in the market')
 end
 
 do -- undo the private income and an independent's run; what clears the list
@@ -3008,6 +3013,122 @@ do -- launch: the IC bonus (5.35), by hand, and tokens already on the track
   t2.zones[1].cards = {card('PR President Share')}
   t2.env.onLoad(saved); tick(t2, 3)
   check(t2.env.launchingSeat(12) == nil, 'an old save asks for no launch')
+end
+
+do -- share trades are paid (5.21, 5.32, 5.33)
+  local t = setupTable(4)
+  sharesOnCharters(t)
+  moveShares(t, 12, 1, 'PR President Share', 1); moveShares(t, 12, 2, 'PR Share', 2)
+  t.env.launched[12] = true
+  local pr = priceToken(t, 'PR', 100)
+  tick(t, 3)
+  local start = moneyOf(t)
+  -- From the charter: the corporation gets the money
+  moveShares(t, 12, 3, 'PR Share', 1); tick(t)
+  check(moneyOf(t) == start, 'not before the share stays')
+  tick(t, 2)
+  check(treasury(t, 3) == 300 and treasury(t, 12) == 100, 'Seat 3 paid PR')
+  check(logHas(t, 'Seat 3 bought 1 PR share for $100, paid to PR') and plain(t.bank, 'undoButton') == 'UNDO\nSeat 3 bought 1 PR', 'logged, can be undone')
+  tick(t, 5)
+  check(treasury(t, 3) == 300, 'paid once')
+  -- A seller who is not the President: money, and the price stays
+  local bank = treasury(t, 15)
+  moveShares(t, 2, 16, 'PR Share', 2); tick(t, 3)
+  check(treasury(t, 2) == 600 and treasury(t, 15) == bank - 200 and priceAt(t, pr) == 100, 'Seat 2 sold two for $200')
+  -- From the Stock Market: the bank gets the money
+  moveShares(t, 16, 4, 'PR Share', 1); tick(t, 3)
+  check(treasury(t, 4) == 300 and treasury(t, 15) == bank - 100 and treasury(t, 12) == 100, 'Seat 4 paid the bank')
+  check(logHas(t, 'Seat 4 bought 1 PR share for $100 from the Stock Market'), 'and the log says so')
+  -- A Presidency swap and a share back to the charter: no money
+  local before = moneyOf(t)
+  moveShares(t, 1, 3, 'PR President Share', 1); tick(t, 3)
+  moveShares(t, 3, 1, 'PR Share', 1); tick(t, 3)
+  check(moneyOf(t) == before, 'shares between seats move no money')
+  moveShares(t, 4, 12, 'PR Share', 1); tick(t, 3)
+  check(moneyOf(t) == before, 'nor back to the charter')
+  -- One sells while another buys from the charter, settled together
+  moveShares(t, 1, 16, 'PR Share', 1); moveShares(t, 12, 2, 'PR Share', 1); tick(t, 3)
+  check(treasury(t, 1) == 500 and treasury(t, 2) == 500 and treasury(t, 12) == 200, 'both are paid')
+  -- Two buyers, two sources: not clear, so nothing is paid
+  before = moneyOf(t)
+  moveShares(t, 16, 1, 'PR Share', 1); moveShares(t, 12, 4, 'PR Share', 1); tick(t, 3)
+  check(moneyOf(t) == before and warnings(t, 'pay those trades by hand') == 1, 'two at once: asks to pay by hand')
+  -- Two seats lose shares, one sale and one swap: not clear either
+  moveShares(t, 1, 16, 'PR Share', 1); moveShares(t, 4, 3, 'PR Share', 1); tick(t, 3)
+  check(moneyOf(t) == before and warnings(t, 'pay those trades by hand') == 2, 'a sale and a swap at once too')
+  -- Two buyers, one source: clear
+  moveShares(t, 12, 1, 'PR Share', 1); moveShares(t, 12, 2, 'PR Share', 1); tick(t, 3)
+  check(treasury(t, 1) == 400 and treasury(t, 2) == 400, 'two buyers from the charter')
+  -- In an OR a purchase is not possible: nothing is paid
+  endRound(t); tick(t, 5)
+  before = moneyOf(t)
+  moveShares(t, 12, 1, 'PR Share', 1); tick(t, 3)
+  check(moneyOf(t) == before, 'no purchase in an OR')
+end
+
+do -- a sale is paid at one price; the price settles before the next trade
+  local t = setupTable(4)
+  sharesOnCharters(t)
+  moveShares(t, 12, 1, 'PR President Share', 1); moveShares(t, 12, 1, 'PR Share', 3)
+  t.env.launched[12] = true
+  local pr = priceToken(t, 'PR', 100)
+  tick(t, 3)
+  moveShares(t, 1, 16, 'PR Share', 1); tick(t, 3)
+  moveShares(t, 1, 16, 'PR Share', 1); tick(t, 3)
+  check(treasury(t, 1) == 600 and priceAt(t, pr) == 90, 'both shares of the sale pay $100, got ' .. treasury(t, 1))
+  -- A buyer right after the sale, with the token in a hand: waits for the price
+  pr.held_by_color = 'Red'
+  moveShares(t, 16, 2, 'PR Share', 1); tick(t, 4)
+  check(treasury(t, 2) == 400, 'waits while the token is held')
+  pr.held_by_color = nil; tick(t, 4)
+  check(treasury(t, 2) == 310, 'then pays the new price, got ' .. treasury(t, 2))
+end
+
+do -- trades: launch, no money, no price, undo and the way back
+  local t = setupTable(4)
+  sharesOnCharters(t)
+  tokenSupply(t, 'PR', 5)
+  tick(t)
+  moveShares(t, 12, 1, 'PR President Share', 1); tick(t, 3)
+  check(treasury(t, 1) == 400, 'the certificate is paid by the launch, not as a trade')
+  moveShares(t, 12, 2, 'PR Share', 1); tick(t, 3)
+  check(treasury(t, 2) == 400 and warnings(t, 'PR has no share price: pay by hand') == 1, 'a share before the price is chosen')
+  t.env.launchAt150(nil, 'Red'); tick(t, 4)
+  check(treasury(t, 1) == 100 and treasury(t, 12) == 300, 'launched')
+  -- Seat 1 cannot pay $150
+  local before = moneyOf(t)
+  moveShares(t, 12, 1, 'PR Share', 1); tick(t, 3)
+  check(moneyOf(t) == before and warnings(t, 'Seat 1 cannot pay $150 for 1 PR share (it has $100). Put the shares back') == 1, 'says who cannot pay')
+  moveShares(t, 1, 12, 'PR Share', 1); tick(t, 3)
+  check(moneyOf(t) == before and #t.env.tradeReturns == 0 and warnings(t, 'no money moves') == 1, 'and back')
+  -- Undo a purchase from the Stock Market: putting it back is not a sale
+  moveShares(t, 2, 16, 'PR Share', 1); tick(t, 3)
+  before = moneyOf(t)
+  moveShares(t, 16, 3, 'PR Share', 1); tick(t, 3)
+  check(moneyOf(t) ~= before, 'Seat 3 bought it')
+  undo(t)
+  check(moneyOf(t) == before and #t.env.onSave().tradeReturns == 1, 'the money is back; the way back is saved')
+  moveShares(t, 3, 16, 'PR Share', 1); tick(t, 3)
+  check(moneyOf(t) == before and #t.env.tradeReturns == 0, 'the share goes back for free')
+  moveShares(t, 16, 3, 'PR Share', 1); tick(t, 3)
+  check(moneyOf(t) ~= before, 'the next purchase is paid')
+  -- Not put back before the round ends: forgotten
+  undo(t)
+  endRound(t)
+  check(#t.env.tradeReturns == 0, 'the end of a round forgets it')
+  t.env.tradeReturns = {{company = 12, from = 3, to = 16, count = 1}}
+  t.env.newGame(4)
+  check(#t.env.tradeReturns == 0, 'a new game too')
+end
+
+do -- the draft: cards that move are not trades
+  local t = setupTable(4)
+  sharesOnCharters(t)
+  priceToken(t, 'PR', 100); tick(t, 3)
+  t.env.setDraftRunning({true})
+  moveShares(t, 12, 2, 'PR Share', 1); tick(t, 3)
+  t.env.setDraftRunning({false}); tick(t, 3)
+  check(treasury(t, 2) == 400, 'nothing is paid')
 end
 
 print(string.format('%d passed, %d failed', passed, failures))
