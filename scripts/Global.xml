@@ -1,44 +1,45 @@
-<!-- Global UI - JRL 1846 - the private draft (Global.lua shows and fills these panels) -->
+<!-- Global UI - JRL 1846 - the private draft (Global.lua shows and fills these panels).
+     Colors as on the Bank: parchment, ink and gold (Bank.lua, section 1) -->
 
 <!-- Everyone: whose turn it is, and a way out -->
-<Panel id="draftStatus" active="false" rectAlignment="UpperCenter" offsetXY="0 -80" width="640" height="44" color="#000000CC">
+<Panel id="draftStatus" active="false" rectAlignment="UpperCenter" offsetXY="0 -104" width="640" height="44" color="#261F17EE">
   <HorizontalLayout padding="12 8 6 6" spacing="10" childForceExpandWidth="false">
     <Text id="draftStatusText" fontSize="18" color="#FFFFFF" alignment="MiddleLeft" preferredWidth="470">Private draft</Text>
-    <Button id="draftStart" active="false" onClick="beginDraft" fontSize="14" preferredWidth="140"
+    <Button id="draftStart" active="false" colors="#E3D6BD|#F0E5CF|#CDBD9E|#EFE9DC" textColor="#261F17" onClick="beginDraft" fontSize="14" preferredWidth="140"
       tooltip="Shuffle the privates in play and the player cards into the draft deck, and start the automatic draft">Start draft</Button>
-    <Button id="draftStop" onClick="stopDraft" fontSize="14" preferredWidth="140"
+    <Button id="draftStop" colors="#E3D6BD|#F0E5CF|#CDBD9E|#EFE9DC" textColor="#261F17" onClick="stopDraft" fontSize="14" preferredWidth="140"
       tooltip="Draft the privates by hand instead of the automatic draft">Draft by hand</Button>
   </HorizontalLayout>
 </Panel>
 
 <!-- Only the player whose turn it is: the cards dealt, what each private does, keep one.
      Global.lua sets the height for the number of cards. -->
-<Panel id="draftPanel" active="false" visibility="Black" rectAlignment="MiddleRight" offsetXY="-20 0" width="440" height="756" color="#1E1E1EEE">
+<Panel id="draftPanel" active="false" visibility="Black" rectAlignment="MiddleRight" offsetXY="-20 0" width="440" height="756" color="#F7F2E8" outline="#D99900" outlineSize="2 2">
   <VerticalLayout padding="12 12 12 12" spacing="3" childForceExpandHeight="false">
-    <Text id="draftTitle" fontSize="17" color="#FFFFFF" preferredHeight="48">Keep one card</Text>
-    <Button id="draftPick1" onClick="draftPick" fontSize="15" preferredHeight="34">-</Button>
-    <Text id="draftInfo1" fontSize="13" color="#DDDDDD" alignment="UpperLeft" preferredHeight="56">-</Text>
-    <Button id="draftPick2" onClick="draftPick" fontSize="15" preferredHeight="34">-</Button>
-    <Text id="draftInfo2" fontSize="13" color="#DDDDDD" alignment="UpperLeft" preferredHeight="56">-</Text>
-    <Button id="draftPick3" onClick="draftPick" fontSize="15" preferredHeight="34">-</Button>
-    <Text id="draftInfo3" fontSize="13" color="#DDDDDD" alignment="UpperLeft" preferredHeight="56">-</Text>
-    <Button id="draftPick4" onClick="draftPick" fontSize="15" preferredHeight="34">-</Button>
-    <Text id="draftInfo4" fontSize="13" color="#DDDDDD" alignment="UpperLeft" preferredHeight="56">-</Text>
-    <Button id="draftPick5" onClick="draftPick" fontSize="15" preferredHeight="34">-</Button>
-    <Text id="draftInfo5" fontSize="13" color="#DDDDDD" alignment="UpperLeft" preferredHeight="56">-</Text>
-    <Button id="draftPick6" onClick="draftPick" fontSize="15" preferredHeight="34">-</Button>
-    <Text id="draftInfo6" fontSize="13" color="#DDDDDD" alignment="UpperLeft" preferredHeight="56">-</Text>
-    <Button id="draftPick7" onClick="draftPick" fontSize="15" preferredHeight="34">-</Button>
-    <Text id="draftInfo7" fontSize="13" color="#DDDDDD" alignment="UpperLeft" preferredHeight="56">-</Text>
+    <Text id="draftTitle" fontSize="17" fontStyle="Bold" color="#261F17" preferredHeight="48">Keep one card</Text>
+    <Button id="draftPick1" colors="#E3D6BD|#F0E5CF|#CDBD9E|#EFE9DC" textColor="#261F17" onClick="draftPick" fontSize="15" preferredHeight="34">-</Button>
+    <Text id="draftInfo1" fontSize="13" color="#4A3F2F" alignment="UpperLeft" preferredHeight="56">-</Text>
+    <Button id="draftPick2" colors="#E3D6BD|#F0E5CF|#CDBD9E|#EFE9DC" textColor="#261F17" onClick="draftPick" fontSize="15" preferredHeight="34">-</Button>
+    <Text id="draftInfo2" fontSize="13" color="#4A3F2F" alignment="UpperLeft" preferredHeight="56">-</Text>
+    <Button id="draftPick3" colors="#E3D6BD|#F0E5CF|#CDBD9E|#EFE9DC" textColor="#261F17" onClick="draftPick" fontSize="15" preferredHeight="34">-</Button>
+    <Text id="draftInfo3" fontSize="13" color="#4A3F2F" alignment="UpperLeft" preferredHeight="56">-</Text>
+    <Button id="draftPick4" colors="#E3D6BD|#F0E5CF|#CDBD9E|#EFE9DC" textColor="#261F17" onClick="draftPick" fontSize="15" preferredHeight="34">-</Button>
+    <Text id="draftInfo4" fontSize="13" color="#4A3F2F" alignment="UpperLeft" preferredHeight="56">-</Text>
+    <Button id="draftPick5" colors="#E3D6BD|#F0E5CF|#CDBD9E|#EFE9DC" textColor="#261F17" onClick="draftPick" fontSize="15" preferredHeight="34">-</Button>
+    <Text id="draftInfo5" fontSize="13" color="#4A3F2F" alignment="UpperLeft" preferredHeight="56">-</Text>
+    <Button id="draftPick6" colors="#E3D6BD|#F0E5CF|#CDBD9E|#EFE9DC" textColor="#261F17" onClick="draftPick" fontSize="15" preferredHeight="34">-</Button>
+    <Text id="draftInfo6" fontSize="13" color="#4A3F2F" alignment="UpperLeft" preferredHeight="56">-</Text>
+    <Button id="draftPick7" colors="#E3D6BD|#F0E5CF|#CDBD9E|#EFE9DC" textColor="#261F17" onClick="draftPick" fontSize="15" preferredHeight="34">-</Button>
+    <Text id="draftInfo7" fontSize="13" color="#4A3F2F" alignment="UpperLeft" preferredHeight="56">-</Text>
   </VerticalLayout>
 </Panel>
 
 <!-- Only the player offered the last private (rule 3.22) -->
-<Panel id="auctionPanel" active="false" visibility="Black" rectAlignment="MiddleRight" offsetXY="-20 40" width="440" height="250" color="#1E1E1EEE">
+<Panel id="auctionPanel" active="false" visibility="Black" rectAlignment="MiddleRight" offsetXY="-20 40" width="440" height="250" color="#F7F2E8" outline="#D99900" outlineSize="2 2">
   <VerticalLayout padding="12 12 12 12" spacing="8" childForceExpandHeight="false">
-    <Text id="auctionTitle" fontSize="17" color="#FFFFFF" preferredHeight="48">Last private</Text>
-    <Text id="auctionInfo" fontSize="13" color="#DDDDDD" alignment="UpperLeft" preferredHeight="72">-</Text>
-    <Button id="auctionBuy" onClick="auctionBuy" fontSize="16" preferredHeight="40">Buy</Button>
-    <Button id="auctionPass" onClick="auctionPass" fontSize="16" preferredHeight="40">Pass</Button>
+    <Text id="auctionTitle" fontSize="17" fontStyle="Bold" color="#261F17" preferredHeight="48">Last private</Text>
+    <Text id="auctionInfo" fontSize="13" color="#4A3F2F" alignment="UpperLeft" preferredHeight="72">-</Text>
+    <Button id="auctionBuy" colors="#D99900|#EDB02A|#B88200|#EFE9DC" textColor="#261F17" onClick="auctionBuy" fontSize="16" preferredHeight="40">Buy</Button>
+    <Button id="auctionPass" colors="#E3D6BD|#F0E5CF|#CDBD9E|#EFE9DC" textColor="#261F17" onClick="auctionPass" fontSize="16" preferredHeight="40">Pass</Button>
   </VerticalLayout>
 </Panel>

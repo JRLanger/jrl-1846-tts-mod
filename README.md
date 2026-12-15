@@ -5,7 +5,7 @@ Os scripts Lua do mod ficam em `scripts/`. Edite estes arquivos, não os saves.
 | Arquivo | Objeto no TTS |
 |---|---|
 | `Bank.lua` | The Bank (`b539bd`): caixa, transferências, dividendos, log, contagem de ações |
-| `Seat.lua` | Seat 1–5 (`{{N}}` vira o número do assento no build). O título mostra o nome Steam de quem está sentado na cor do assento ("Seat 1 - JR.Langer"), atualizado pelo `Global.lua` quando alguém senta, sai ou troca de cor; nomes longos são cortados em 13 letras |
+| `Seat.lua` | Seat 1–5 (`{{N}}` vira o número do assento no build). O título mostra o nome Steam de quem está sentado na cor do assento ("Seat 1  JR.Langer"), atualizado pelo `Global.lua` quando alguém senta, sai ou troca de cor; nomes longos são cortados em 13 letras |
 | `Company.lua` | B&O, C&O, ER, GT, IC, NY, PR |
 | `StockMarket.lua` | Stock Market |
 | `Private.lua` | Big 4 e Michigan Southern (`{{NAME}}` vira o nome no build) |

@@ -178,6 +178,16 @@ and let JR test it live before the next.
     unit at scale 0.28; a line of NBSPs keeps the left aligned log in place.
     A test checks that no buttons overlap in any state. Positions checked live. Items 8 and 9 can add
     buttons for the selected company.
+17. Done (v0.26): the other boards follow the Bank's look (JR's request).
+    Each script repeats the colors it needs, as scripts cannot share them:
+    change Bank.lua section 1 and the copies in Map, Seat, Private, Company,
+    StockMarket, Board and the hex codes in Global.xml together. Seats and
+    independents have an ink header band (`header`, a flat button just below
+    the labels); the title moves with its length to start at the left edge.
+    On these boards the band must be at y 0.1: at 0.08 it is hidden inside
+    the board. On the map, `orderFrame` is the gold frame around the company
+    that operates now, below its row. A company charter has one treasury
+    label, "$290   3 shares".
 
 Not worth it: route revenue, tile placement checks, forced train purchases.
 

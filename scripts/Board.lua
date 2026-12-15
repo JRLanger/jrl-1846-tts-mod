@@ -6,7 +6,8 @@ function onLoad()
     function_owner = self,
     width = 750,
     height = 75,
-    color = {1, 1, 1, 1.0},
+    color = {0.89, 0.84, 0.74},      -- the Bank's tan and ink (Bank.lua, section 1)
+    font_color = {0.15, 0.12, 0.09},
     position = {-15.5, 10, -5},
     rotation = {180, 270, 80},
     font_size = 75

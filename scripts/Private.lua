@@ -9,6 +9,7 @@ CONFIRM_SECONDS = 4
 -- 3.11, so a button scale of 0.28 * 2.73 / 3.11 makes them the same size.
 TAN = {0.89, 0.84, 0.74}
 INK = {0.15, 0.12, 0.09}
+WHITE = {1, 1, 1}
 CONFIRM_RED = {170/255, 0, 0}
 BUTTON_SCALE = 0.28 * 2.73 / 3.11
 DISABLED_GREY = {150/255, 150/255, 150/255}
@@ -28,7 +29,7 @@ local function shownButton(name)
 end
 
 function onLoad()
-  for _, name in ipairs({'nameLabel', 'moneyLabel', 'statusLabel', 'phaseButton'}) do
+  for _, name in ipairs({'header', 'nameLabel', 'moneyLabel', 'statusLabel', 'phaseButton'}) do
     self.createButton(shownButton(name))
   end
 end
@@ -41,13 +42,13 @@ end
 
 -- Called by The Bank when the treasury changes
 function updateTreasury(value)
-  buttonParameters.moneyLabel.label = '$' .. value[1]
+  buttonParameters.moneyLabel.label = '[b]$' .. value[1] .. '[/b]'
   self.editButton(buttonParameters.moneyLabel)
 end
 
 -- Called by The Bank: '' while running, 'BOUGHT BY PR' or 'CLOSED' after
 function setStatus(value)
-  buttonParameters.statusLabel.label = value[1]
+  buttonParameters.statusLabel.label = value[1] == '' and '' or '[b]' .. value[1] .. '[/b]'
   self.editButton(buttonParameters.statusLabel)
 end
 
@@ -87,9 +88,11 @@ function noFunction()
 end
 
 buttonParameters = {
-  nameLabel = {index=0, label='{{NAME}}', click_function='noFunction', function_owner=self, position={-0.45, 0.1, -0.8}, width=0, height=0, font_size=100, color={1, 1, 1}, font_color={32/255, 32/255, 32/255}},
-  moneyLabel = {index=1, label='$', click_function='noFunction', function_owner=self, position={1.15, 0.1, -0.8}, width=0, height=0, font_size=100, color={1, 1, 1}, font_color={32/255, 32/255, 32/255}},
-  statusLabel = {index=2, label='', click_function='noFunction', function_owner=self, position={0, 0.1, 0}, width=0, height=0, font_size=150, color={1, 1, 1}, font_color={170/255, 0, 0}},
-  phaseButton = {index=3, label='PHASE III', click_function='phaseButtonClick', function_owner=self, position={1.05, 0.1, 0.8}, width=1000, height=400, font_size=150, color=TAN, font_color=INK, scale={BUTTON_SCALE, BUTTON_SCALE, BUTTON_SCALE},
+  header = {index=0, label='', click_function='noFunction', function_owner=self, position={0, 0.1, -0.815}, width=1390, height=116, font_size=50, color=INK, hover_color=INK, press_color=INK},
+  -- Starts at the left edge of the header, like the seats' title
+  nameLabel = {index=1, label='[b]{{NAME}}[/b]', click_function='noFunction', function_owner=self, position={-1.38 + #'{{NAME}}' * 0.05, 0.11, -0.815}, width=0, height=0, font_size=90, color={1, 1, 1}, font_color=WHITE},
+  moneyLabel = {index=2, label='$', click_function='noFunction', function_owner=self, position={1.15, 0.11, -0.815}, width=0, height=0, font_size=90, color={1, 1, 1}, font_color=WHITE},
+  statusLabel = {index=3, label='', click_function='noFunction', function_owner=self, position={0, 0.1, 0}, width=0, height=0, font_size=150, color={1, 1, 1}, font_color={170/255, 0, 0}},
+  phaseButton = {index=4, label='PHASE III', click_function='phaseButtonClick', function_owner=self, position={1.05, 0.1, 0.8}, width=1000, height=400, font_size=150, color=TAN, font_color=INK, scale={BUTTON_SCALE, BUTTON_SCALE, BUTTON_SCALE},
     tooltip='Start phase III: close the independent railroads nobody bought and return their money to the bank. Click twice to confirm.'},
 }

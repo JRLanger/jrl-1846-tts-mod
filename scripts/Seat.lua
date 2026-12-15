@@ -3,7 +3,7 @@
 
 -- The title shows the seated player's name, set by Global.lua; nothing to save
 function onLoad()
-  buttonParameters.seatLabel.label = 'Seat {{N}}'
+  setTitle('[b]Seat {{N}}[/b]', #'Seat {{N}}')
   local ordered = {}
   for _, parameters in pairs(buttonParameters) do table.insert(ordered, parameters) end
   table.sort(ordered, function(a, b) return a.index < b.index end)
@@ -23,7 +23,8 @@ end
 -- holding limit and list.holding is that limit in percent (60 or 70).
 -- Lines stay short: a share card often lies at the top right of the board.
 OVER_RED = {170/255, 0, 0}
-BLACK = {0, 0, 0}
+INK = {0.15, 0.12, 0.09}   -- the Bank's text and header band (Bank.lua, section 1)
+WHITE = {1, 1, 1}
 -- TTS centres a label's text on its position, whatever the alignment. The
 -- lines are right-aligned, and the label moves left by half its width, so
 -- every line ends at RIGHT_EDGE: under the right edge of the money ('$240').
@@ -46,13 +47,24 @@ function setShares(list)
     buttonParameters.sharesLabel.position = {RIGHT_EDGE - longest * CHAR_WIDTH / 2, 0.1, -0.60 + 0.05 * #lines}
   end
   buttonParameters.sharesLabel.label = label
-  buttonParameters.sharesLabel.font_color = list.over and OVER_RED or BLACK
+  buttonParameters.sharesLabel.font_color = list.over and OVER_RED or INK
   self.editButton(buttonParameters.sharesLabel)
 end
 
 function updateTreasury(value)
-  buttonParameters.moneyLabel.label = '$' .. value[1]
+  buttonParameters.moneyLabel.label = '[b]$' .. value[1] .. '[/b]'
   self.editButton(buttonParameters.moneyLabel)
+end
+
+-- The title starts at the left edge of the header: the label is centred on
+-- its position, so it moves right by half its width. Measured in TTS: a
+-- character of the title is about TITLE_CHAR_WIDTH wide.
+TITLE_LEFT = -1.38
+TITLE_CHAR_WIDTH = 0.084
+
+function setTitle(label, length)
+  buttonParameters.seatLabel.label = label
+  buttonParameters.seatLabel.position = {TITLE_LEFT + length * TITLE_CHAR_WIDTH / 2, 0.11, -0.815}
 end
 
 -- Longest player name that fits beside 'Seat N - ' without reaching the money
@@ -62,12 +74,13 @@ NAME_LENGTH = 13
 -- colour, or nil for an empty seat. parameters[1] is the name.
 function setPlayerName(parameters)
   local name = parameters and parameters[1]
-  local label = 'Seat {{N}}'
+  local label, length = '[b]Seat {{N}}[/b]', #'Seat {{N}}'
   if name ~= nil and name ~= '' then
     if #name > NAME_LENGTH then name = name:sub(1, NAME_LENGTH - 1):gsub('%s+$', '') .. '…' end
-    label = label .. ' - ' .. name
+    label = label .. '  ' .. name
+    length = length + 2 + #name     -- TTS counts characters, not bytes
   end
-  buttonParameters.seatLabel.label = label
+  setTitle(label, length)
   self.editButton(buttonParameters.seatLabel)
 end
 
@@ -75,8 +88,9 @@ function noFunction()
 end
 
 buttonParameters = {
-  seatLabel = {index=0, label='Seat {{N}}', click_function='noFunction', function_owner=self, position={-0.45, 0.1, -0.8}, width=0, height=0, font_size=200, color={1, 1, 1}, font_color={32/255, 32/255, 32/255}, scale={0.5,0.5,0.5}},
-  moneyLabel = {index=1, label='$', click_function='noFunction', function_owner=self, position={1.15, 0.1, -0.8}, width=0, height=0, font_size=200, color={1, 1, 1}, font_color={32/255, 32/255, 32/255}, scale={0.5,0.5,0.5}},
-  sharesLabel = {index=2, label='', click_function='noFunction', function_owner=self, position={1.15, 0.1, -0.25}, width=0, height=0, alignment=4, font_size=100, color={1, 1, 1}, font_color={0/255, 0/255, 0/255}, scale={0.5,0.5,0.5}},
+  header = {index=0, label='', click_function='noFunction', function_owner=self, position={0, 0.1, -0.815}, width=2780, height=232, font_size=100, color=INK, hover_color=INK, press_color=INK, scale={0.5,0.5,0.5}},
+  seatLabel = {index=1, label='Seat {{N}}', click_function='noFunction', function_owner=self, position={-0.45, 0.11, -0.815}, width=0, height=0, font_size=180, color={1, 1, 1}, font_color=WHITE, scale={0.5,0.5,0.5}},
+  moneyLabel = {index=2, label='$', click_function='noFunction', function_owner=self, position={1.15, 0.11, -0.815}, width=0, height=0, font_size=180, color={1, 1, 1}, font_color=WHITE, scale={0.5,0.5,0.5}},
+  sharesLabel = {index=3, label='', click_function='noFunction', function_owner=self, position={1.15, 0.1, -0.25}, width=0, height=0, alignment=4, font_size=100, color={1, 1, 1}, font_color=INK, scale={0.5,0.5,0.5}},
 }
 

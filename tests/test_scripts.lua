@@ -161,6 +161,8 @@ local function treasury(t, entity) return t.env.gameEntities[entity].treasury en
 local function label(obj, name) return obj.buttons[obj.env.buttonParameters[name].index + 1].label end
 local function type(t, digits) for d in digits:gmatch('%d') do t.env['keypadButtonPress' .. d]() end end
 local function button(obj, name) return obj.buttons[obj.env.buttonParameters[name].index + 1] end
+-- A label as read, without the bold codes
+local function plain(obj, name) return (label(obj, name):gsub('%[/?b%]', '')) end
 -- The log page as read: no color codes, no padding line
 local function logText(t)
   return (label(t.bank, 'gameLogLabel'):gsub('%[[%x-]+%]', ''):gsub(t.env.NBSP, ''))
@@ -236,7 +238,7 @@ do -- a new table (no saved Bank state) waits for the number of players
   check(treasury(t, 15) == 7000, 'bank has $9000 - 5 x $400 = $7000, got ' .. treasury(t, 15))
   check(t.env.gameLog[#t.env.gameLog]:find('Starting new 5 players game') ~= nil, 'log starts with the 5 player game')
   check(#t.env.gameLog == 7, 'log has 7 lines, got ' .. #t.env.gameLog)
-  check(label(t.seats[5], 'moneyLabel') == '$400', 'seat 5 board shows $400')
+  check(plain(t.seats[5], 'moneyLabel') == '$400', 'seat 5 board shows $400')
   check(label(t.bank, 'newGameLabel') == '' and label(t.bank, 'newGameButton') == 'NEW GAME', 'only a NEW GAME button during a game')
   check(button(t.bank, 'entityButton6').width == 640 and button(t.bank, 'paysBankButton').width == 1030, 'buttons back to their size')
   check(button(t.bank, 'entityButton6').font_color == t.env.WHITE, 'B&O button text back to white')
@@ -283,24 +285,51 @@ do -- a 2 player game
   check(treasury(t, 1) == 600 and treasury(t, 2) == 600, 'seats 1 and 2 start with $600')
   check(treasury(t, 15) == 5800, 'bank has $5800 after paying players, got ' .. treasury(t, 15))
   check(#t.env.gameLog == 4, 'log has 4 lines')
-  check(label(t.seats[1], 'moneyLabel') == '$600', 'seat 1 board shows $600')
-  check(label(t.seats[3], 'seatLabel') == 'Seat 3', 'seat 3 without saved data is named Seat 3')
+  check(plain(t.seats[1], 'moneyLabel') == '$600', 'seat 1 board shows $600')
+  check(plain(t.seats[3], 'seatLabel') == 'Seat 3', 'seat 3 without saved data is named Seat 3')
 end
 
 do -- seat board title: the seated player's name, set by Global.lua; no typing
   local t = setupTable()
   local seat = t.seats[3]
-  check(#seat.buttons == 3, 'seat board has 3 buttons (no name button), got ' .. #seat.buttons)
+  check(#seat.buttons == 4, 'seat board has a header and 3 labels (no name button), got ' .. #seat.buttons)
   check(seat.env.changeName == nil and seat.env.input_func == nil, 'no click-to-type name')
   seat.env.setPlayerName({'Ana'})
-  check(label(seat, 'seatLabel') == 'Seat 3 - Ana', 'title shows the player, got ' .. label(seat, 'seatLabel'))
+  check(plain(seat, 'seatLabel') == 'Seat 3  Ana', 'title shows the player, got ' .. plain(seat, 'seatLabel'))
   seat.env.setPlayerName({'A very long Steam nickname'})
-  local long = label(seat, 'seatLabel')
-  check(long == 'Seat 3 - A very long…', 'long names are cut to 13 characters, got ' .. long)
+  local long = plain(seat, 'seatLabel')
+  check(long == 'Seat 3  A very long…', 'long names are cut to 13 characters, got ' .. long)
   seat.env.setPlayerName({})
-  check(label(seat, 'seatLabel') == 'Seat 3', 'empty seat shows only Seat 3')
+  check(plain(seat, 'seatLabel') == 'Seat 3', 'empty seat shows only Seat 3')
   check(seat.env.onSave == nil, 'nothing saved: the name comes back from the seated players')
-  label(seat, 'moneyLabel')
+  -- The title starts at the header's left edge, whatever its length
+  for _, name in ipairs({'', 'Ana', 'A very long Steam nickname'}) do
+    seat.env.setPlayerName({name})
+    local characters = #plain(seat, 'seatLabel')
+    local left = button(seat, 'seatLabel').position[1] - characters * seat.env.TITLE_CHAR_WIDTH / 2
+    check(math.abs(left - seat.env.TITLE_LEFT) < 1e-9, 'the title starts at the left edge with the name "' .. name .. '"')
+  end
+end
+
+do -- a company board shows its treasury
+  local t = setupTable()
+  t.companies[12].env.updateTreasury({290})
+  check(plain(t.companies[12], 'treasuryLabel'):find('$290', 1, true) == 1, 'PR board shows $290, got ' .. plain(t.companies[12], 'treasuryLabel'))
+end
+
+do -- the boards' labels sit at their index, above their header band
+  local t = setupTable()
+  for _, board in ipairs({t.seats[1], t.privates[13], t.companies[12], t.market}) do
+    for i, b in ipairs(board.buttons) do check(b.index == b.createdAs, 'board button ' .. i .. ' at its index') end
+  end
+  for _, board in ipairs({t.seats[1], t.privates[13]}) do
+    local header = button(board, 'header')
+    check(header.color == board.env.INK and header.hover_color == header.color and header.press_color == header.color, 'the header band looks flat')
+    for _, name in ipairs({board == t.seats[1] and 'seatLabel' or 'nameLabel', 'moneyLabel'}) do
+      local b = button(board, name)
+      check(b.position[2] > header.position[2] and b.font_color == board.env.WHITE, name .. ' is white, above the band')
+    end
+  end
 end
 
 do -- $0 and leading zeros
@@ -351,7 +380,7 @@ do -- share counting, labels pushed only on change, zones follow boards
   t.world.timers[1]()
   check(t.env.countShares({1, 12}) == 4, 'seat 1 has 4 PR shares')
   check(label(t.seats[1], 'sharesLabel') == 'Certificates 4/19\n1 NY share\n4 PR shares\n', 'seat label: ' .. label(t.seats[1], 'sharesLabel'))
-  check(label(t.companies[12], 'sharesLabel') == '1 share /', 'PR board shows its own share, singular')
+  check(plain(t.companies[12], 'treasuryLabel'):find('^%$%d+   1 share$') ~= nil, 'PR board shows its own share, singular')
   check(label(t.market, 'sharesLabel') == '1 ER share\n', 'market label, singular')
   local calls = #t.seats[1].calls
   local moves = t.zones[1].moves
@@ -363,7 +392,7 @@ do -- share counting, labels pushed only on change, zones follow boards
   check(t.zones[1].moves == moves + 1, 'zone follows a moved board')
   table.insert(t.zones[12].cards, card('PR Share'))
   t.world.timers[1]()
-  check(label(t.companies[12], 'sharesLabel') == '2 shares /', 'PR board plural')
+  check(plain(t.companies[12], 'treasuryLabel'):find('^%$%d+   2 shares$') ~= nil, 'PR board plural')
 end
 
 do -- payouts: select, type, pay; the buttons show the result
@@ -590,7 +619,7 @@ do -- holding and certificate limit warnings: shown on the seat board, never blo
   tick(t)
   check(t.env.certificateCounts[1] == 5, 'President + 3 shares + 1 private = 5 certificates, got ' .. t.env.certificateCounts[1])
   check(label(t.seats[1], 'sharesLabel') == 'Certificates 5/12\n5 PR shares\n', 'seat label: ' .. label(t.seats[1], 'sharesLabel'))
-  check(button(t.seats[1], 'sharesLabel').font_color[1] == 0, 'black while within the limits')
+  check(button(t.seats[1], 'sharesLabel').font_color == t.seats[1].env.INK, 'ink while within the limits')
   local position = button(t.seats[1], 'sharesLabel').position
   check(button(t.seats[1], 'sharesLabel').alignment == 4, 'lines right-aligned')
   check(math.abs(position[1] + #'Certificates 5/12' * t.seats[1].env.CHAR_WIDTH / 2 - t.seats[1].env.RIGHT_EDGE) < 1e-9, 'the longest line ends at the right edge')
@@ -609,7 +638,7 @@ do -- holding and certificate limit warnings: shown on the seat board, never blo
   check(t.env.shareCounts[1][12] == 7, 'nothing is blocked: the shares stay')
   moveShares(t, 1, 16, 'PR Share', 1)
   tick(t)
-  check(button(t.seats[1], 'sharesLabel').font_color[1] == 0, 'back to black under the limit')
+  check(button(t.seats[1], 'sharesLabel').font_color == t.seats[1].env.INK, 'back to ink under the limit')
   moveShares(t, 16, 1, 'PR Share', 1)
   tick(t)
   check(warnings(t, 'holds 70% of PR') == 2, 'warns again after going back under and over')
@@ -860,19 +889,19 @@ do -- the NEXT ROUND button on the map
   local b = button(t.map, 'roundButton')
   check(b.position[1] == -0.1373 and b.position[3] == 0.934, 'button under the round circles')
   check(math.abs(b.scale[1] - 1 / 16.518) < 1e-9, 'button scaled down with the map')
-  check(b.label == 'NEXT ROUND', 'before a game: NEXT ROUND, got ' .. b.label)
+  check(b.label == '[b]NEXT ROUND[/b]', 'before a game: NEXT ROUND, got ' .. b.label)
   t.env.nextRoundPressed({'Red'})
   check(lastMessage(t):find('Select the number of players') ~= nil, 'needs a game first')
   t.env.newGame(4)
-  check(b.label == 'END STOCK ROUND 1', 'a new game starts in Stock Round 1, got ' .. b.label)
+  check(b.label == '[b]END STOCK ROUND 1[/b]', 'a new game starts in Stock Round 1, got ' .. b.label)
   t.map.env.roundButtonClick(nil, 'Blue')
-  check(b.label == 'CLICK AGAIN TO CONFIRM' and b.color[1] > 0.6 and b.color[2] == 0, 'the first click asks to confirm in red')
+  check(b.label == '[b]CLICK AGAIN TO CONFIRM[/b]' and b.color[1] > 0.6 and b.color[2] == 0, 'the first click asks to confirm in red')
   check(lastMessage(t):find('Click again to end Stock Round 1', 1, true) ~= nil, 'and says so to the player')
   t.world.timers[#t.world.timers]()   -- the confirm time runs out
-  check(b.label == 'END STOCK ROUND 1', 'no second click: nothing changes')
+  check(b.label == '[b]END STOCK ROUND 1[/b]', 'no second click: nothing changes')
   check(t.env.currentRound == 1, 'still the Stock Round')
   t.map.env.roundButtonClick(nil, 'Blue'); t.map.env.roundButtonClick(nil, 'Blue')
-  check(b.label == 'END OR 1.1', 'second click: OR 1.1, got ' .. b.label)
+  check(b.label == '[b]END OR 1.1[/b]', 'second click: OR 1.1, got ' .. b.label)
   check(b.tooltip:find('starts OR 1.2', 1, true) ~= nil, 'tooltip says what comes next: ' .. b.tooltip)
 end
 
@@ -898,7 +927,7 @@ do -- rounds: Stock Round, OR 1, OR 2, then the next set
   local t2 = setupTable(0)
   t2.env.onLoad(saved)
   check(t2.env.currentRound == 2 and t2.env.roundSet == 2, 'the round survives a load')
-  check(button(t2.map, 'roundButton').label == 'END OR 2.1', 'and the button shows it')
+  check(plain(t2.map, 'roundButton') == 'END OR 2.1', 'and the button shows it')
   -- Phase III: no private income reminder
   t2.env.phaseIII = true
   endRound(t2)
@@ -1233,7 +1262,7 @@ do -- starting treasury, purchase by a corporation and phase III
   table.insert(t.zones[12].cards, card('Michigan Southern')); tick(t, 2)
   check(treasury(t, 14) == 0 and treasury(t, 12) == 80, 'PR gets the $80 treasury when it buys Michigan Southern')
   check(t.env.independents[14].status == 'bought' and t.env.independents[14].boughtBy == 12, 'Michigan Southern marked as bought by PR')
-  check(label(t.privates[14], 'statusLabel') == 'BOUGHT BY PR', 'MS board says BOUGHT BY PR')
+  check(plain(t.privates[14], 'statusLabel') == 'BOUGHT BY PR', 'MS board says BOUGHT BY PR')
   check(t.env.gameLog[1] == (#t.env.gameLog) .. ' - PR bought MS', 'purchase logged: ' .. t.env.gameLog[1])
   t.env.entityButtonPress14(); type(t, '40')
   t.env.payHalfDividends(nil, 'Red')
@@ -1251,7 +1280,7 @@ do -- starting treasury, purchase by a corporation and phase III
   check(phaseButton.color[1] == t.env.TAN[1] and phaseButton.label == 'PHASE III', 'button back to the Bank tan after confirming')
   check(treasury(t, 15) == bank + 40, 'its $40 goes back to the bank')
   check(t.env.independents[14].status == 'bought', 'bought Michigan Southern is not closed')
-  check(label(t.privates[13], 'statusLabel') == 'CLOSED', 'Big 4 board says CLOSED')
+  check(plain(t.privates[13], 'statusLabel') == 'CLOSED', 'Big 4 board says CLOSED')
   t.privates[14].env.phaseButtonClick(nil, 'Red'); t.privates[14].env.phaseButtonClick(nil, 'Red')
   check(lastMessage(t):find('already started') ~= nil, 'phase III happens only once')
   t.env.entityButtonPress13(); type(t, '40')
@@ -1266,7 +1295,7 @@ do -- starting treasury, purchase by a corporation and phase III
   t.env.confirmNewGame() -- nothing pending: no effect
   t.env.buttonPressNewGame4(); t.env.confirmNewGame()
   check(t.env.independents[13].status == 'open' and not t.env.independents[13].funded and not t.env.phaseIII, 'new game resets the independents')
-  check(label(t.privates[13], 'statusLabel') == '', 'new game clears the board status')
+  check(plain(t.privates[13], 'statusLabel') == '', 'new game clears the board status')
 end
 
 do -- the markers of Boomtown, Steamboat and Meat Packing follow their card (Global moves them)
@@ -2525,13 +2554,19 @@ do -- stopping the draft, and saving in the middle of one
   check(told, 'stop tells the players where their hands are')
 end
 
--- The labels of the operating order panel, without the empty rows
+-- The labels of the operating order panel, without the empty rows; the row
+-- in the gold frame reads '> NY <'
 local function orderPanel(t)
-  local list = {}
+  local list, frame, framed = {}, button(t.map, 'orderFrame'), 0
   for i = 1, 9 do
-    local b = button(t.map, 'orderRow' .. i)
-    if b.label ~= '' then table.insert(list, b.label) end
+    local b, text = button(t.map, 'orderRow' .. i), plain(t.map, 'orderRow' .. i)
+    if frame.width > b.width and b.width > 0 and frame.position[3] == b.position[3] then
+      text, framed = '> ' .. text .. ' <', framed + 1
+      check(frame.height > b.height and frame.position[2] < b.position[2], 'the gold frame shows around the row, below it')
+    end
+    if text ~= '' then table.insert(list, text) end
   end
+  check(frame.width == 0 or framed == 1, 'the gold frame is around one row or hidden')
   return table.concat(list, ',')
 end
 local function payZero(t, entity)
@@ -2559,7 +2594,7 @@ do -- operating order (4.2, 4.31, 4.32)
   -- OR 1.1: reverse price order, but ties still top to bottom
   endRound(t)
   check(orderPanel(t) == '> MS <,B4,C&O,GT,NY,PR', 'OR 1.1 in reverse order, got ' .. orderPanel(t))
-  check(button(t.map, 'orderTitle').label == 'OPERATING ORDER', 'the panel has a title')
+  check(plain(t.map, 'orderTitle') == 'OPERATING ORDER', 'the panel has a title')
   check(button(t.map, 'orderRow1').width > 0 and button(t.map, 'orderRow7').width == 0, 'only used rows can be clicked')
   check(button(t.map, 'orderRow3').color == t.env.gameEntities[7].color, 'a row has the company color')
   check(warnings(t, 'OR 1.1 order:') == 0, 'not announced at once')
