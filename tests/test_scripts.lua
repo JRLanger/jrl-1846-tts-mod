@@ -62,6 +62,8 @@ local function newWorld()
   world.messages = {}
   world.timers = {}
   world.getObjectFromGUID = function(guid) return world.objects[guid] end
+  world.allObjects = {}
+  world.getAllObjects = function() return world.allObjects end
   world.print = function(m) table.insert(world.messages, m) end
   world.printToAll = function(m) table.insert(world.messages, m) end
   world.broadcastToAll = function(m) table.insert(world.messages, m) end
@@ -587,6 +589,137 @@ do -- President change warning (5.24, 5.37)
   moveShares(t2, 11, 4, 'NY Share', 3)
   tick(t2)
   check(warnings(t2, 'NY: Seat 4 holds 30%') == 1, 'tie: the first seat clockwise from the President (Seat 4 before Seat 1)')
+end
+
+-- A corporation token on the share price track, at a price's column
+local function priceToken(t, name, price, dz, dy)
+  local column
+  for i, p in ipairs(t.env.PRICE_TRACK) do if p == price then column = i end end
+  assert(column, 'no column for $' .. price)
+  local token = {position = vec(t.env.TRACK_X0 + (column - 0.5) * t.env.TRACK_PITCH, 1 + (dy or 0),
+    (t.env.TRACK_Z_TOP + t.env.TRACK_Z_BOTTOM) / 2 + (dz or 0))}
+  token.getName = function() return name .. ' Token' end
+  token.getPosition = function() return token.position end
+  table.insert(t.world.allObjects, token)
+  return token
+end
+local function moveToPrice(t, token, price)
+  for i, p in ipairs(t.env.PRICE_TRACK) do
+    if p == price then token.position.x = t.env.TRACK_X0 + (i - 0.5) * t.env.TRACK_PITCH end
+  end
+end
+local function logHas(t, text)
+  for _, line in ipairs(t.env.gameLog) do if line:find(text, 1, true) then return true end end
+  return false
+end
+
+do -- the share price track: 31 columns from $0 to $550, measured on the map
+  local env = setupTable(4).env
+  check(#env.PRICE_TRACK == 31 and env.PRICE_TRACK[1] == 0 and env.PRICE_TRACK[31] == 550, 'track runs $0 to $550 in 31 columns')
+  for i = 2, #env.PRICE_TRACK do
+    check(env.PRICE_TRACK[i] > env.PRICE_TRACK[i - 1], 'prices rise left to right at column ' .. i)
+  end
+  local z = (env.TRACK_Z_TOP + env.TRACK_Z_BOTTOM) / 2
+  for i = 1, #env.PRICE_TRACK do
+    local x = env.TRACK_X0 + (i - 0.5) * env.TRACK_PITCH
+    check(env.priceColumn(vec(x, 1, z)) == i, 'column ' .. i .. ' centre reads column ' .. i)
+    check(env.priceColumn(vec(x - env.TRACK_PITCH * 0.45, 1, env.TRACK_Z_TOP - 0.1)) == i, 'column ' .. i .. ' left top corner')
+  end
+  -- The right edge of the track sits at the map's right side (x 16.82)
+  local right = env.TRACK_X0 + 31 * env.TRACK_PITCH
+  check(right > 16 and right < 16.82, 'track ends inside the map, at ' .. right)
+  check(env.priceColumn(vec(env.TRACK_X0 - 0.2, 1, z)) == 1, 'a token hanging over the left edge reads $0')
+  check(env.priceColumn(vec(right + 0.2, 1, z)) == 31, 'a token hanging over the right edge reads $550')
+  check(env.priceColumn(vec(-2.33, 1, 23.56)) == nil, 'the token supply above the map is off the track')
+  check(env.priceColumn(vec(0, 1, 10)) == nil, 'the map hexes are off the track')
+  check(env.priceColumn(vec(-35, 1, 17)) == nil, 'the charters are off the track')
+end
+
+do -- reading the track: prices, rows in a column, and the order by price
+  local t = setupTable(4)
+  local env = t.env
+  priceToken(t, 'NY', 100)
+  priceToken(t, 'PR', 100, -1)             -- under NY: came later
+  priceToken(t, 'B&O', 137)
+  priceToken(t, 'GT', 70)
+  priceToken(t, 'C&O', 70, 0, 0.2)        -- on top of GT: came later
+  priceToken(t, 'Big 4', 100)              -- independents have no price
+  local onMap = priceToken(t, 'IC', 100); onMap.position.z = 5   -- a station on the map
+  local held = priceToken(t, 'ER', 150); held.held_by_color = 'Red'
+  tick(t)
+  check(env.sharePrice(11) == 100 and env.sharePrice(12) == 100, 'NY and PR at $100')
+  check(env.sharePrices[11].row == 1 and env.sharePrices[12].row == 2, 'NY above PR in the column')
+  check(env.sharePrice(6) == 137, 'B&O at $137')
+  check(env.sharePrices[9].row == 1 and env.sharePrices[7].row == 2, 'GT under C&O on the pile came first')
+  check(env.sharePrice(10) == nil, 'a token on the map is no price')
+  check(env.sharePrice(8) == nil, 'a token in a hand is no price')
+  local order = env.priceOrder()
+  local names = {}
+  for _, company in ipairs(order) do table.insert(names, env.gameEntities[company].name) end
+  check(table.concat(names, ' ') == 'B&O NY PR GT C&O', 'order by price, top first: ' .. table.concat(names, ' '))
+end
+
+do -- price changes go to the log, once the token stays
+  local t = setupTable(4)
+  local ny = priceToken(t, 'NY', 80)
+  tick(t)
+  check(not logHas(t, 'share price'), 'the first refresh only records the prices')
+  moveToPrice(t, ny, 90)
+  tick(t)
+  check(not logHas(t, 'share price'), 'a token that just moved is not read yet')
+  tick(t)
+  check(logHas(t, 'NY share price $90 (was $80)'), 'logs the new price: ' .. tostring(t.env.gameLog[1]))
+  check(warnings(t, 'NY share price $90 (was $80)') == 1, 'says the new price in the chat')
+  tick(t, 3)
+  local times = 0
+  for _, line in ipairs(t.env.gameLog) do if line:find('share price', 1, true) then times = times + 1 end end
+  check(times == 1, 'logs once, got ' .. times)
+  -- Picked up and held for a while before it is dropped: the old price is kept
+  ny.held_by_color = 'Red'
+  tick(t, 4)
+  moveToPrice(t, ny, 100)
+  ny.held_by_color = nil
+  tick(t, 2)
+  check(logHas(t, 'NY share price $100 (was $90)'), 'a token held a while still logs the old price: ' .. tostring(t.env.gameLog[1]))
+  check(warnings(t, 'NY share price $100 (was $90)') == 1, 'and says it in the chat')
+  moveToPrice(t, ny, 90); tick(t, 2)
+  -- Dragged across the track: only where it stops counts
+  moveToPrice(t, ny, 112); tick(t)
+  moveToPrice(t, ny, 124); tick(t)
+  moveToPrice(t, ny, 137); tick(t, 2)
+  check(not logHas(t, '$112') and not logHas(t, '$124'), 'columns passed over are not logged')
+  check(logHas(t, 'NY share price $137 (was $90)'), 'the column where it stops is logged')
+  -- A new token: a launch
+  priceToken(t, 'PR', 70)
+  tick(t, 2)
+  check(logHas(t, 'PR share price $70') and not logHas(t, 'PR share price $70 (was'), 'a first price has no old one')
+  -- Two tokens of one company: warn once, keep the price quiet
+  local extra = priceToken(t, 'PR', 100)
+  tick(t, 4)
+  check(warnings(t, 'Two PR tokens on the share price track') == 1, 'two tokens of one company warn once')
+  check(t.env.sharePrice(12) == nil, 'no price with two tokens')
+  check(not logHas(t, 'PR share price $100'), 'two tokens log nothing')
+  extra.position.z = 5      -- the extra token goes on the map
+  tick(t, 3)
+  check(t.env.sharePrice(12) == 70, 'one token again: $70')
+  local prLines = 0
+  for _, line in ipairs(t.env.gameLog) do if line:find('PR share price', 1, true) then prLines = prLines + 1 end end
+  check(prLines == 1, 'the price did not change, nothing more logged, got ' .. prLines .. ' PR lines')
+end
+
+do -- prices: nothing logged before the game or during the draft
+  local t = setupTable(0)
+  local ny = priceToken(t, 'NY', 80)
+  tick(t); moveToPrice(t, ny, 90); tick(t, 3)
+  check(t.env.sharePrice(11) == 90, 'the track is read before the game too')
+  check(not logHas(t, 'share price'), 'nothing logged before the game')
+  local t2 = setupTable(4)
+  local pr = priceToken(t2, 'PR', 80)
+  tick(t2)
+  t2.env.setDraftRunning({true})
+  moveToPrice(t2, pr, 90); tick(t2, 3)
+  check(not logHas(t2, 'share price'), 'nothing logged during the draft')
+  check(warnings(t2, 'share price') == 0 and warnings(t, 'share price') == 0, 'nothing in the chat either')
 end
 
 do -- limits: no warning after a load, during the draft, or before the game

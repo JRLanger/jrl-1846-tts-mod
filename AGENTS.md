@@ -106,8 +106,10 @@ and let JR test it live before the next.
 4. Done (v0.26): President change warning (5.24, 5.37), Bank section 9c.
    Also (JR's request): when a President certificate first stays on a seat,
    Global `placeHomeToken` puts the corporation's first token on its home.
-5. Stock price reader: read each corporation's price token on the price track
-   at the top of the map (measure the column positions live). Needed by 6-9.
+5. Done (v0.26): share price reader, Bank section 9d. A corporation token
+   (named "<corp> Token") on the track at the top of the map gives its price
+   (`sharePrice`); `priceOrder` sorts by price, top first in a column. The
+   `TRACK_*` positions come from the map image; each new price goes to the log and the chat.
 6. Automatic price moves (6.75 after payouts, 5.22 president sells, 5.52 end
    of stock round). Max $550.
 7. Operating order panel (4.2, 4.31): MS, Big 4, then corporations by price;

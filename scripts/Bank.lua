@@ -11,7 +11,8 @@
 --   6. Money transfers
 --   7. Dividends (7b independents, 7c private income)
 --   8. Game log
---   9. Zones and share counting (9b holding and certificate limits)
+--   9. Zones and share counting (9b holding and certificate limits,
+--      9c presidents, 9d share prices)
 --  10. New game
 --
 -- TODO Add scripted Train Limits
@@ -355,6 +356,7 @@ function refresh()
     checkIndependents()
     checkPrivateMarkers()
   end
+  checkPrices()
   payoutTooltipUpdate()
   privateIncomeTooltipUpdate()
 end
@@ -1405,6 +1407,158 @@ function checkPresidents()
     end
     presidentWarned[company] = challenger
   end
+end
+
+----------------------------------------------------------------------------
+-- 9d. Share prices (rules 4.31, 5.5)
+--
+-- Players keep one token of each corporation on the share price track at
+-- the top of the map. The Bank reads where those tokens are: the column
+-- gives the price; in a column, tokens higher up the map came first (4.31).
+-- It logs each new price and says it in the chat. Later items (price moves, operating order, issue
+-- and redeem) use sharePrice and priceOrder.
+----------------------------------------------------------------------------
+
+PRICE_TRACK = {0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 112, 124, 137, 150,
+  165, 180, 195, 212, 230, 250, 270, 295, 320, 345, 375, 405, 440, 475, 510, 550}
+-- Measured on the map image (6000 x 5176 px over 38.297 x 33.038 units,
+-- centred on the Map at x -2.331, z 6.547): the left edge of the $0
+-- column, the column width, and the top and bottom edges of the track.
+TRACK_X0, TRACK_PITCH = -20.139, 1.1724
+TRACK_Z_TOP, TRACK_Z_BOTTOM = 19.517, 14.813
+TRACK_MARGIN = 0.3     -- a token may hang this far over the track's edge
+SAME_ROW = 0.3         -- tokens closer than this in z are piled up: the lower one came first
+
+sharePrices = {}       -- sharePrices[company] = {price, column, row} from the last refresh
+local priceTracking = nil   -- {seen = {}, stable = {}, confirmed = {}} columns per company
+local priceDoubleWarned = {}
+
+-- The track column (1 to #PRICE_TRACK) under a position, or nil off the track
+function priceColumn(position)
+  if position.z > TRACK_Z_TOP + TRACK_MARGIN or position.z < TRACK_Z_BOTTOM - TRACK_MARGIN then return nil end
+  local width = TRACK_PITCH * #PRICE_TRACK
+  local offset = position.x - TRACK_X0
+  if offset < -TRACK_MARGIN or offset > width + TRACK_MARGIN then return nil end
+  return math.max(1, math.min(#PRICE_TRACK, math.floor(offset / TRACK_PITCH) + 1))
+end
+
+-- Corporation tokens on the track: {company, column, x, y, z}. A token in
+-- a player's hand does not count; the second result lists the companies
+-- with a token in a hand, wherever it is.
+function readPriceTokens()
+  local companyByToken = {}
+  for company = FIRST_COMPANY, LAST_COMPANY do
+    companyByToken[gameEntities[company].name .. ' Token'] = company
+  end
+  local found, held = {}, {}
+  for _, object in ipairs(getAllObjects()) do
+    local company = companyByToken[object.getName()]
+    if company ~= nil and object.held_by_color ~= nil then
+      held[company] = true
+    elseif company ~= nil then
+      local p = object.getPosition()
+      local column = priceColumn(p)
+      if column ~= nil then
+        table.insert(found, {company = company, column = column, x = p.x, y = p.y, z = p.z})
+      end
+    end
+  end
+  return found, held
+end
+
+-- Fills sharePrices from the tokens: returns the companies with more than one token
+function updateSharePrices(tokens)
+  sharePrices = {}
+  local count, doubled = {}, {}
+  for _, token in ipairs(tokens) do
+    count[token.company] = (count[token.company] or 0) + 1
+    if count[token.company] == 2 then table.insert(doubled, token.company) end
+  end
+  local byColumn = {}
+  for _, token in ipairs(tokens) do
+    if count[token.company] == 1 then
+      byColumn[token.column] = byColumn[token.column] or {}
+      table.insert(byColumn[token.column], token)
+    end
+  end
+  for column, list in pairs(byColumn) do
+    table.sort(list, function(a, b)
+      if math.abs(a.z - b.z) >= SAME_ROW then return a.z > b.z end
+      return a.y < b.y
+    end)
+    for row, token in ipairs(list) do
+      sharePrices[token.company] = {price = PRICE_TRACK[column], column = column, row = row}
+    end
+  end
+  table.sort(doubled)
+  return doubled
+end
+
+-- The share price of a company, or nil when its token is not on the track
+function sharePrice(company)
+  return sharePrices[company] and sharePrices[company].price or nil
+end
+
+-- Companies on the track, highest price first; in a column, top first (4.31)
+function priceOrder()
+  local list = {}
+  for company in pairs(sharePrices) do table.insert(list, company) end
+  table.sort(list, function(a, b)
+    local pa, pb = sharePrices[a], sharePrices[b]
+    if pa.column ~= pb.column then return pa.column > pb.column end
+    return pa.row < pb.row
+  end)
+  return list
+end
+
+-- Each refresh: read the track, log each price that settled at a new column
+function checkPrices()
+  local tokens, held = readPriceTokens()
+  local doubled = updateSharePrices(tokens)
+  if not gameStarted then
+    priceTracking = nil
+    return
+  end
+  local first = priceTracking == nil   -- after a load or a new game: only record
+  priceTracking = priceTracking or {seen = {}, stable = {}, confirmed = {}}
+  local t = priceTracking
+  local isDoubled = {}
+  for _, company in ipairs(doubled) do isDoubled[company] = true end
+  for company = FIRST_COMPANY, LAST_COMPANY do
+    local column = sharePrices[company] and sharePrices[company].column or nil
+    if (isDoubled[company] or held[company]) and not first then
+      -- two tokens, or a token in a hand (moving along the track): keep the
+      -- last price until it settles
+      t.seen[company], t.stable[company] = t.confirmed[company], 0
+    elseif first then
+      t.seen[company], t.stable[company], t.confirmed[company] = column, OWNER_STABLE_TICKS, column
+    else
+      if column == t.seen[company] then
+        t.stable[company] = t.stable[company] + 1
+      else
+        t.seen[company], t.stable[company] = column, 1
+      end
+      if t.stable[company] == OWNER_STABLE_TICKS and column ~= t.confirmed[company] then
+        local before = t.confirmed[company]
+        t.confirmed[company] = column
+        if column ~= nil and not draftRunning then
+          local name = gameEntities[company].name
+          local text = name .. ' share price $' .. PRICE_TRACK[column]
+          if before ~= nil then text = text .. ' (was $' .. PRICE_TRACK[before] .. ')' end
+          insertToLog(text)
+          printToAll(text, {1, 1, 1})
+        end
+      end
+    end
+  end
+  local warned = {}
+  for _, company in ipairs(doubled) do
+    warned[company] = true
+    if not priceDoubleWarned[company] and not first and not draftRunning then
+      warn('Two ' .. gameEntities[company].name .. ' tokens on the share price track: the Bank reads no price until one leaves')
+    end
+  end
+  priceDoubleWarned = warned
 end
 
 ----------------------------------------------------------------------------

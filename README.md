@@ -92,6 +92,13 @@ O tabuleiro de cada assento mostra, acima das ações, a linha "Certificates 9/1
 - Quando um jogador tem mais ações de uma companhia que o presidente, o Bank avisa todos e registra no log quem deve virar presidente (5.24, 5.37). Empate não troca; entre empatados vale o primeiro assento no sentido horário a partir do presidente. O Bank não troca os certificados: os jogadores trocam o certificado de presidente por duas ações.
 - Ao carregar um save e durante o draft não há aviso nem ficha.
 
+## Preços das ações
+
+- Cada companhia tem uma ficha dela na trilha de preços no alto do mapa (31 colunas, de $0 a $550). O Bank lê onde a ficha está: a coluna dá o preço; numa coluna, a ficha mais acima chegou primeiro (4.31) e, numa pilha, a de baixo.
+- Cada preço novo vai para o log e para o chat ("NY share price $90 (was $80)") quando a ficha para numa coluna. As colunas por onde ela passa não contam. Enquanto a ficha está na mão de um jogador, o Bank guarda o preço anterior.
+- Duas fichas da mesma companhia na trilha: o Bank avisa uma vez e não lê preço até uma sair.
+- As posições da trilha foram medidas na imagem do mapa (constantes `TRACK_*` na seção 9d do Bank.lua). Os próximos itens (mover preços, ordem de operação, emitir e resgatar) usam `sharePrice` e `priceOrder`.
+
 ## Versões
 
 A versão muda só quando um lote vai para o Workshop. Entre uploads, os builds usam a próxima versão e sobrescrevem a pasta `Save Games/<versão> - Em desenvolvimento`.
