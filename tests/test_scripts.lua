@@ -165,10 +165,21 @@ local function lastMessage(t) return t.world.messages[#t.world.messages] end
 
 local function transfer(t, from, to, digits)
   t.env.resetOperations()
-  t.env.buttonPressFrom(); t.env['entityButtonPress' .. from]()
-  t.env.buttonPressTo(); t.env['entityButtonPress' .. to]()
   type(t, digits)
-  t.env.buttonPressTransfer(nil, 'Red')
+  if from == 15 then
+    t.env['entityButtonPress' .. to](); t.env.getsFromBank(nil, 'Red')
+  elseif to == 15 then
+    t.env['entityButtonPress' .. from](); t.env.paysBank(nil, 'Red')
+  else
+    t.env['entityButtonPress' .. from](); t.env.paysAnother(nil, 'Red')
+    t.env['entityButtonPress' .. to](nil, 'Red')
+  end
+end
+local function pays(t, entity, digits, kind)
+  t.env.resetOperations()
+  t.env['entityButtonPress' .. entity]()
+  type(t, digits)
+  t.env[kind](nil, 'Red')
 end
 
 ----------------------------------------------------------------------------
@@ -180,7 +191,7 @@ do -- buttons are created in index order, so editButton hits the right button
   for i, button in ipairs(t.bank.buttons) do
     check(button.index == button.createdAs, 'bank button ' .. tostring(button.label) .. ' created at ' .. button.createdAs .. ' but index ' .. button.index)
   end
-  check(#t.bank.buttons == 53, 'bank has 53 buttons, got ' .. #t.bank.buttons)
+  check(#t.bank.buttons == 54, 'bank has 54 buttons, got ' .. #t.bank.buttons)
 end
 
 do -- a new table (no saved Bank state) waits for the number of players
@@ -192,13 +203,13 @@ do -- a new table (no saved Bank state) waits for the number of players
   check(#t.env.gameLog == 0, 'log is empty before setup')
   check(lastMessage(t):find('Select the number of players') ~= nil, 'asks for the number of players, got ' .. tostring(lastMessage(t)))
   check(label(t.bank, 'newGameLabel'):find('Number of players') ~= nil, 'bank label asks for the number of players')
-  for _, name in ipairs({'entityButton6', 'transferButton', 'b5', 'bclear', 'payFullButton', 'buttonPayoutCompany', 'operationValueLabel'}) do
+  for _, name in ipairs({'entityButton6', 'paysBankButton', 'b5', 'bclear', 'payFullButton', 'privateIncomeButton', 'operationValueLabel'}) do
     check(button(t.bank, name).width == 0 and button(t.bank, name).height == 0, name .. ' has no size before setup')
     check(button(t.bank, name).font_color[1] == t.env.DISABLED_GREY[1], name .. ' has grey text before setup')
   end
   check(button(t.bank, 'entityButton6').label == 'B&O', 'disabled buttons keep their text')
   check(button(t.bank, 'buttonPressNewGame5').width == 1000, 'player count buttons work before setup')
-  check(t.env.buttonParameters.transferButton.width == 1300, 'the real button size is kept')
+  check(t.env.buttonParameters.paysBankButton.width == 1000, 'the real button size is kept')
   for _, private in pairs(t.privates) do
     check(button(private, 'phaseButton').width == 0, 'PHASE III button off before setup')
     private.env.phaseButtonClick(nil, 'Red')
@@ -222,8 +233,8 @@ do -- a new table (no saved Bank state) waits for the number of players
   check(t.env.gameLog[#t.env.gameLog]:find('Starting new 5 players game') ~= nil, 'log starts with the 5 player game')
   check(#t.env.gameLog == 7, 'log has 7 lines, got ' .. #t.env.gameLog)
   check(label(t.seats[5], 'moneyLabel') == '$400', 'seat 5 board shows $400')
-  check(label(t.bank, 'newGameLabel') == 'Start a New Game', 'bank label back to Start a New Game')
-  check(button(t.bank, 'entityButton6').width == 920 and button(t.bank, 'transferButton').width == 1300, 'buttons back to their size')
+  check(label(t.bank, 'newGameLabel') == '' and label(t.bank, 'newGameButton') == 'NEW GAME', 'only a NEW GAME button during a game')
+  check(button(t.bank, 'entityButton6').width == 920 and button(t.bank, 'paysBankButton').width == 1000, 'buttons back to their size')
   check(button(t.bank, 'entityButton6').font_color == t.env.WHITE, 'B&O button text back to white')
   check(button(t.bank, 'b5').font_color == t.env.BLACK, 'keypad text back to black')
   for _, private in pairs(t.privates) do
@@ -351,37 +362,104 @@ do -- share counting, labels pushed only on change, zones follow boards
   check(label(t.companies[12], 'sharesLabel') == '2 shares /', 'PR board plural')
 end
 
-do -- payouts and tooltips
+do -- payouts: select, type, pay; the buttons show the result
   local t = setupTable()
   table.insert(t.zones[1].cards, card('NY President Share'))      -- seat 1: 2 NY
   table.insert(t.zones[2].cards, card('NY Share'))                -- seat 2: 1 NY
   table.insert(t.zones[11].cards, deck({'NY Share', 'NY Share'})) -- NY owns 2
   t.world.timers[1]()
-  check(label(t.bank, 'buttonPayoutCompany') == 'COMPANY:', 'empty payout slot says COMPANY:')
-  t.env.buttonPressPayoutCompany()
-  check(label(t.bank, 'buttonPayoutCompany') == 'SELECT\nCOMPANY:', 'waiting payout slot')
+  local full, half, hold = button(t.bank, 'payFullButton'), button(t.bank, 'payHalfButton'), button(t.bank, 'WithholdButton')
+  local frame = button(t.bank, 'selectionFrame')
+  check(label(t.bank, 'selectedLabel') == 'Click a seat or a company' and frame.width == 0, 'nothing selected, no frame')
+  check(full.label == 'PAY FULL\nSelect a company first' and full.color == t.env.PALE, 'pale and says why: ' .. full.label)
   t.env.entityButtonPress11()
-  check(label(t.bank, 'buttonPayoutCompany') == 'NY', 'selected payout company')
+  local ny = button(t.bank, 'entityButton11')
+  check(t.env.selected == 11 and label(t.bank, 'selectedLabel') == 'NY  $0', 'one click selects NY, got ' .. label(t.bank, 'selectedLabel'))
+  check(frame.width > ny.width and frame.height > ny.height and frame.color == t.env.GOLD, 'a gold frame, larger than the button')
+  check(frame.position[1] == ny.position[1] and frame.position[3] == ny.position[3] and frame.position[2] < ny.position[2], 'right under NY')
+  check(full.label == 'PAY FULL\nType the run value first', 'then asks for the run: ' .. full.label)
+  check(hold.label:find('0 when it ran nothing', 1, true) ~= nil, 'WITHHOLD takes a 0: ' .. hold.label)
   type(t, '150')
-  local full = t.bank.buttons[t.env.buttonParameters.payFullButton.index + 1].tooltip
-  check(full:find('NY will be paid %$30') ~= nil and full:find('PR') == nil, 'full tooltip names NY, not PR: ' .. full)
-  local half = t.bank.buttons[t.env.buttonParameters.payHalfButton.index + 1].tooltip
-  check(half:find('Seat 1 will be paid %$16') ~= nil, 'half tooltip seat 1: ' .. half)
+  check(full.label == 'PAY FULL\n$15 a share' and full.color == t.env.LIGHT_GREY, 'full result: ' .. full.label)
+  check(half.label == 'PAY HALF\n$8 a share, keeps $70', 'half result: ' .. half.label)
+  check(hold.label == 'WITHHOLD\nkeeps $150', 'withhold result: ' .. hold.label)
+  check(full.tooltip == 'Seat 1 $30\nSeat 2 $15\nNY $30', 'full tooltip says who gets what: ' .. full.tooltip)
+  check(half.tooltip == 'Seat 1 $16\nSeat 2 $8\nNY $86', 'half tooltip: ' .. half.tooltip)
 
-  local bank = treasury(t, 15)
+  local bank, logSize = treasury(t, 15), #t.env.gameLog
   t.env.payHalfDividends(nil, 'Red')
   -- run 150, half: $8 per share, $70 retained
   check(treasury(t, 1) == 616 and treasury(t, 2) == 608, 'half payout to seats')
   check(treasury(t, 11) == 86, 'NY gets $16 for its shares + $70 retained, got ' .. treasury(t, 11))
   check(treasury(t, 15) == bank - 110, 'bank pays $110')
+  check(#t.env.gameLog == logSize + 1 and t.env.gameLog[1]:find('NY ran $150 and paid half: $8 a share, kept $70', 1, true) ~= nil, 'one log line: ' .. t.env.gameLog[1])
+  local chat = 0
+  for _, m in ipairs(t.world.messages) do if m:find('kept $70 (Seat 1 $16, Seat 2 $8, NY $86)', 1, true) then chat = chat + 1 end end
+  check(chat == 1, 'the chat says who got what')
+  check(t.env.selected == 11 and label(t.bank, 'operationValueLabel') == '$', 'NY stays selected, the amount clears')
+  check(ny.label == 'NY\n$86' and label(t.bank, 'selectedLabel') == 'NY  $86', 'treasuries on the buttons: ' .. ny.label)
 
-  t.env.buttonPressPayoutCompany(); t.env.entityButtonPress11()
   type(t, '100')
   t.env.withholdDividends(nil, 'Red')
   check(treasury(t, 11) == 186, 'withhold gives the whole run to NY')
+  check(t.env.gameLog[1]:find('NY ran $100 and withheld it', 1, true) ~= nil, 'withhold log: ' .. t.env.gameLog[1])
 
+  -- Runs are multiples of $10
+  type(t, '135')
+  check(full.label:find('multiple of $10', 1, true) ~= nil and full.color == t.env.PALE, 'a $135 run is refused: ' .. full.label)
+  logSize = #t.env.gameLog
+  t.env.payFullDividends(nil, 'Red'); t.env.withholdDividends(nil, 'Red')
+  check(#t.env.gameLog == logSize and lastMessage(t):find('Red: A run is always a multiple of $10', 1, true) ~= nil, 'a click says why')
+
+  -- CLR: the amount, then the selection
+  t.env.clearPressed()
+  check(t.env.selected == 11 and label(t.bank, 'operationValueLabel') == '$', 'CLR clears the amount first')
+  t.env.clearPressed()
+  check(t.env.selected == nil and frame.width == 0, 'then the selection')
   t.env.payFullDividends(nil, 'Red')
   check(lastMessage(t):find('Select a company first') ~= nil, 'payout without company warns')
+  -- A seat has no dividends
+  t.env.entityButtonPress1()
+  check(full.width == 0 and half.width == 0 and hold.width == 0 and full.label == '', 'no dividend buttons for a seat')
+  t.env.payFullDividends(nil, 'Red')
+  check(#t.env.gameLog == logSize, 'and no payout')
+  t.env.entityButtonPress11()
+  check(full.width > 0 and half.width > 0 and hold.width > 0, 'back for a company')
+end
+
+do -- payments of the selected seat or company
+  local t = setupTable()
+  local pay, get, other = button(t.bank, 'paysBankButton'), button(t.bank, 'getsButton'), button(t.bank, 'paysAnotherButton')
+  t.env.paysBank(nil, 'Red')
+  check(lastMessage(t) == 'Red: Select a seat or a company first', 'needs a selection: ' .. lastMessage(t))
+  t.env.entityButtonPress1()
+  t.env.paysAnother(nil, 'Red')
+  check(lastMessage(t):find('Type a value') ~= nil and not t.env.pickingReceiver, 'needs an amount')
+  check(pay.color == t.env.PALE and get.color == t.env.PALE, 'pale without an amount')
+  type(t, '700')
+  check(pay.color == t.env.PALE and other.color == t.env.PALE and get.color == t.env.LIGHT_GREY, '$700 with $600: only GETS is possible')
+  t.env.paysAnother(nil, 'Red')
+  check(lastMessage(t):find('Seat 1 only has $600', 1, true) ~= nil and not t.env.pickingReceiver, 'says why')
+  t.env.getsFromBank(nil, 'Red')
+  check(treasury(t, 1) == 1300 and treasury(t, 15) == 5100 and t.env.selected == 1, 'gets $700 from the bank')
+  type(t, '80'); t.env.paysBank(nil, 'Red')
+  check(treasury(t, 1) == 1220 and treasury(t, 15) == 5180, 'pays the bank $80')
+  -- PAYS ANOTHER waits for the receiver
+  type(t, '20'); t.env.paysAnother(nil, 'Red')
+  check(other.label == 'CANCEL' and label(t.bank, 'selectedLabel') == 'Seat 1 pays $20 to: click who receives', 'asks who: ' .. label(t.bank, 'selectedLabel'))
+  t.env.paysAnother(nil, 'Red')
+  check(other.label == 'PAYS\nANOTHER' and not t.env.pickingReceiver, 'CANCEL stops')
+  t.env.paysAnother(nil, 'Red'); t.env.entityButtonPress1(nil, 'Red')
+  check(not t.env.pickingReceiver and treasury(t, 1) == 1220, 'a click on the payer cancels too')
+  t.env.paysAnother(nil, 'Red'); t.env.entityButtonPress12(nil, 'Red')
+  check(treasury(t, 1) == 1200 and treasury(t, 12) == 20, 'the next click receives')
+  check(t.env.selected == 1 and not t.env.pickingReceiver, 'the payer stays selected')
+  t.env.entityButtonPress2()
+  check(t.env.selected == 2 and treasury(t, 2) == 600, 'a later click only selects')
+  type(t, '5'); t.env.paysAnother(nil, 'Red'); t.env.clearPressed()
+  check(not t.env.pickingReceiver and t.env.selected == 2, 'CLR cancels it')
+  type(t, '5'); t.env.paysAnother(nil, 'Red'); t.env.newGame(2)
+  check(t.env.selected == nil and not t.env.pickingReceiver, 'a new game clears the selection')
 end
 
 local function tick(t, times) for _ = 1, times or 1 do t.world.timers[1]() end end
@@ -810,11 +888,19 @@ do -- payout price moves (6.75)
   tick(t)
   local function pay(kind, digits)
     t.env.resetOperations()
-    t.env.buttonPressPayoutCompany(); t.env.entityButtonPress11()
+    t.env.entityButtonPress11()
     type(t, digits)
     t.env[kind](nil, 'Red')
     tick(t, 2)
   end
+  t.env.entityButtonPress11(); type(t, '150')
+  check(label(t.bank, 'payFullButton') == 'PAY FULL\n$15 a share, price to $112', 'full preview: ' .. label(t.bank, 'payFullButton'))
+  check(label(t.bank, 'payHalfButton') == 'PAY HALF\n$8 a share, keeps $70, price stays $100', 'half preview: ' .. label(t.bank, 'payHalfButton'))
+  check(label(t.bank, 'WithholdButton') == 'WITHHOLD\nkeeps $150, price to $90', 'withhold preview: ' .. label(t.bank, 'WithholdButton'))
+  check(label(t.bank, 'selectedLabel') == 'NY  $0  -  share price $100', 'share price shown: ' .. label(t.bank, 'selectedLabel'))
+  moveToPrice(t, ny, 200 - 88); tick(t, 1)
+  check(label(t.bank, 'payFullButton'):find('price to $124', 1, true) ~= nil, 'the preview follows the token')
+  moveToPrice(t, ny, 100); tick(t, 2)
   pay('payFullDividends', '150')
   check(priceAt(t, ny) == 112, 'full $150 at $100: one right, to $112, got ' .. tostring(priceAt(t, ny)))
   check(warnings(t, 'NY: paid $150, at least its $100 price: one column right (6.75)') == 1, 'says why')
@@ -835,22 +921,22 @@ do -- payout price moves (6.75)
   sharesOnCharters(t2)
   local pr = priceToken(t2, 'PR', 510)
   tick(t2)
-  t2.env.resetOperations(); t2.env.buttonPressPayoutCompany(); t2.env.entityButtonPress12()
+  t2.env.resetOperations(); t2.env.entityButtonPress12()
   type(t2, '2000'); t2.env.payFullDividends(nil, 'Red'); tick(t2, 2)
   check(priceAt(t2, pr) == 550, 'three right from $510 stops at $550, got ' .. tostring(priceAt(t2, pr)))
-  t2.env.resetOperations(); t2.env.buttonPressPayoutCompany(); t2.env.entityButtonPress12()
+  t2.env.resetOperations(); t2.env.entityButtonPress12()
   type(t2, '2000'); t2.env.payFullDividends(nil, 'Red'); tick(t2, 2)
   check(priceAt(t2, pr) == 550 and warnings(t2, 'but it is already at $550') == 1, 'at $550 it stays')
   -- Down to $0: the corporation closes
   local gt = priceToken(t2, 'GT', 10)
   tick(t2)
-  t2.env.resetOperations(); t2.env.buttonPressPayoutCompany(); t2.env.entityButtonPress9()
+  t2.env.resetOperations(); t2.env.entityButtonPress9()
   type(t2, '0'); t2.env.withholdDividends(nil, 'Red'); tick(t2, 2)
   check(priceAt(t2, gt) == 0 and warnings(t2, 'GT share price falls to $0: it closes') == 1, 'at $0 it closes')
   check(warnings(t2, 'GT: no payout: one column left (6.75)') == 1, 'a $0 run withheld: no payout')
-  t2.env.resetOperations(); t2.env.buttonPressPayoutCompany(); t2.env.entityButtonPress12()
+  t2.env.resetOperations(); t2.env.entityButtonPress12()
   type(t2, '0'); t2.env.payFullDividends(nil, 'Red')
-  check(lastMessage(t2):find('Type the run value first (0 and WITHHOLD', 1, true) ~= nil, 'PAY FULL needs a run value')
+  check(lastMessage(t2):find('A run of $0 can only be withheld', 1, true) ~= nil, 'PAY FULL needs a run value')
   t2.env.resetOperations(); type(t2, '05')
   check(t2.env.getOperationValue() == 5, 'a 0 typed first is replaced by the next digit')
 end
@@ -1045,31 +1131,27 @@ do -- independent railroads split 50/50 with their owner
   t.world.timers[1]()
   check(t.env.privateOwners[13] == 3 and t.env.privateOwners[14] == 12, 'owners found from the private cards')
 
-  t.env.buttonPressPayoutCompany(); t.env.entityButtonPress13()
-  check(label(t.bank, 'buttonPayoutCompany') == 'B4', 'Big 4 can be selected for a payout')
+  t.env.entityButtonPress13()
   type(t, '50')
-  local half = t.bank.buttons[t.env.buttonParameters.payHalfButton.index + 1].tooltip
-  check(half:find('Seat 3 will be paid %$25') ~= nil and half:find('B4 will keep %$25') ~= nil, 'independent half tooltip: ' .. half)
-  local full = t.bank.buttons[t.env.buttonParameters.payFullButton.index + 1].tooltip
-  check(full:find('always split 50/50') ~= nil, 'independent full tooltip explains the rule')
+  local split = button(t.bank, 'payFullButton')
+  check(split.label == 'SPLIT 50/50\nSeat 3 $25, B4 $25', 'one button with the result: ' .. split.label)
+  check(button(t.bank, 'payHalfButton').width == 0 and button(t.bank, 'WithholdButton').width == 0, 'no other choice')
 
-  local bank = treasury(t, 15)
+  local bank, logSize = treasury(t, 15), #t.env.gameLog
   t.env.payFullDividends(nil, 'Red')
-  check(treasury(t, 3) == 0 and treasury(t, 13) == 0, 'PAY FULL does not pay an independent')
-  check(lastMessage(t):find('Use PAY HALF') ~= nil, 'PAY FULL on an independent warns')
-  t.env.withholdDividends(nil, 'Red')
-  check(treasury(t, 13) == 0, 'WITHHOLD does not pay an independent')
-
-  t.env.payHalfDividends(nil, 'Red')
-  check(treasury(t, 3) == 25 and treasury(t, 13) == 25, 'PAY HALF splits $50 into $25 + $25')
+  check(treasury(t, 3) == 25 and treasury(t, 13) == 25, 'splits $50 into $25 + $25')
   check(treasury(t, 15) == bank - 50, 'bank pays the whole run')
-  check(label(t.bank, 'buttonPayoutCompany') == 'COMPANY:', 'selection cleared after paying')
+  check(#t.env.gameLog == logSize + 1 and t.env.gameLog[1]:find('B4 ran $50: $25 to Seat 3, $25 to B4', 1, true) ~= nil, 'one log line: ' .. t.env.gameLog[1])
+  check(t.env.selected == 13, 'B4 stays selected')
+  type(t, '0'); t.env.payFullDividends(nil, 'Red')
+  check(treasury(t, 13) == 25, 'a $0 run splits nothing')
 
-  t.env.buttonPressPayoutCompany(); t.env.entityButtonPress14()
+  t.env.resetOperations(); t.env.entityButtonPress14()
   type(t, '40')
-  t.env.payHalfDividends(nil, 'Red')
+  check(split.label == 'SPLIT 50/50\nMS belongs to PR', 'a short reason on the button: ' .. split.label)
+  t.env.payFullDividends(nil, 'Red')
   check(treasury(t, 14) == 0, 'Michigan Southern owned by PR is not paid')
-  check(lastMessage(t):find('Michigan Southern') == nil and lastMessage(t):find('MS belongs to PR') ~= nil, 'warning names the corporation: ' .. lastMessage(t))
+  check(lastMessage(t):find('MS belongs to PR: its train now runs', 1, true) ~= nil, 'warning names the corporation: ' .. lastMessage(t))
 
   t.zones[12].cards = {}
   t.world.timers[1]()
@@ -1107,7 +1189,7 @@ do -- starting treasury, purchase by a corporation and phase III
 
   table.insert(t.zones[1].cards, card('Michigan Southern')); tick(t, 2)
   check(treasury(t, 14) == 60, 'Michigan Southern gets $60')
-  t.env.buttonPressPayoutCompany(); t.env.entityButtonPress14(); type(t, '40')
+  t.env.entityButtonPress14(); type(t, '40')
   t.env.payHalfDividends(nil, 'Red')
   check(treasury(t, 14) == 80, 'Michigan Southern keeps half of a $40 run')
 
@@ -1117,7 +1199,7 @@ do -- starting treasury, purchase by a corporation and phase III
   check(t.env.independents[14].status == 'bought' and t.env.independents[14].boughtBy == 12, 'Michigan Southern marked as bought by PR')
   check(label(t.privates[14], 'statusLabel') == 'BOUGHT BY PR', 'MS board says BOUGHT BY PR')
   check(t.env.gameLog[1] == (#t.env.gameLog) .. ' - PR bought MS', 'purchase logged: ' .. t.env.gameLog[1])
-  t.env.buttonPressPayoutCompany(); t.env.entityButtonPress14(); type(t, '40')
+  t.env.entityButtonPress14(); type(t, '40')
   t.env.payHalfDividends(nil, 'Red')
   check(lastMessage(t):find('MS was bought by PR') ~= nil, 'a bought independent is not paid: ' .. lastMessage(t))
   t.env.resetOperations()
@@ -1136,7 +1218,7 @@ do -- starting treasury, purchase by a corporation and phase III
   check(label(t.privates[13], 'statusLabel') == 'CLOSED', 'Big 4 board says CLOSED')
   t.privates[14].env.phaseButtonClick(nil, 'Red'); t.privates[14].env.phaseButtonClick(nil, 'Red')
   check(lastMessage(t):find('already started') ~= nil, 'phase III happens only once')
-  t.env.buttonPressPayoutCompany(); t.env.entityButtonPress13(); type(t, '40')
+  t.env.entityButtonPress13(); type(t, '40')
   t.env.payHalfDividends(nil, 'Red')
   check(lastMessage(t):find('B4 is closed') ~= nil, 'a closed independent is not paid')
 
@@ -1225,7 +1307,7 @@ do -- private income at the start of each operating round (rules 4.2A, 6.1A)
   check(treasury(t, 12) == before[4] + 10, 'a private owned by a corporation pays the corporation')
   check(treasury(t, 13) == before[5], 'the independent itself is not paid')
   check(treasury(t, 15) == bank - 55, 'the bank pays $55 in all')
-  check(t.env.gameLog[1]:find('Private income paid', 1, true) ~= nil, 'income is logged: ' .. t.env.gameLog[1])
+  check(t.env.gameLog[1]:find('Private income: Seat 1 $25, Seat 2 $20, PR $10', 1, true) ~= nil, 'income is logged: ' .. t.env.gameLog[1])
   local told = false
   for _, m in ipairs(t.world.messages) do if m:find('Seat 1: you may assign the Steamboat port marker', 1, true) then told = true end end
   check(told, 'the Steamboat owner is reminded to assign the port marker')
@@ -1242,8 +1324,15 @@ do -- private income at the start of each operating round (rules 4.2A, 6.1A)
   check(treasury(t, 15) == bank - 110, 'confirming pays again')
   check(label(t.bank, 'privateIncomeButton') == 'PRIVATE INCOME', 'button back after confirming')
 
+  -- NEW GAME while it asks: the confirmation is dropped
+  t.env.buttonPressPrivateIncome(nil, 'Red')
+  t.env.buttonPressNewGame(); t.env.cancelNewGame()
+  t.env.buttonPressPrivateIncome(nil, 'Red')
+  check(treasury(t, 15) == bank - 110 and label(t.bank, 'privateIncomeButton') == 'PAY INCOME AGAIN?', 'NEW GAME and back asks again')
+  t.env.buttonPressNewGame(); t.env.cancelNewGame()
+
   -- After a railroad pays out, the next income needs only one click
-  t.env.buttonPressPayoutCompany(); t.env.entityButtonPress12(); type(t, '50')
+  t.env.entityButtonPress12(); type(t, '50')
   t.env.withholdDividends(nil, 'Red')
   bank = treasury(t, 15)
   t.env.buttonPressPrivateIncome(nil, 'Red')
@@ -1294,15 +1383,22 @@ end
 do -- new game needs confirmation
   local t = setupTable()
   transfer(t, 1, 2, '100')
+  check(label(t.bank, 'buttonPressNewGame3') == '' and button(t.bank, 'buttonPressNewGame3').width == 0, 'no player buttons during a game')
+  t.env.buttonPressNewGame()
+  check(label(t.bank, 'buttonPressNewGame3') == '3 Players' and label(t.bank, 'confirmNewGameNo') == 'CANCEL', 'NEW GAME shows the numbers of players')
+  check(button(t.bank, 'privateIncomeButton').width == 0 and label(t.bank, 'newGameButton') == '', 'in place of PRIVATE INCOME and NEW GAME')
+  t.env.cancelNewGame()
+  check(button(t.bank, 'privateIncomeButton').width > 0 and label(t.bank, 'buttonPressNewGame3') == '', 'CANCEL goes back')
+  t.env.buttonPressNewGame()
   t.env.buttonPressNewGame3()
   check(treasury(t, 1) == 500, 'clicking 3 Players does not reset yet')
-  check(label(t.bank, 'confirmNewGameYes') == 'YES' and label(t.bank, 'buttonPressNewGame3') == '', 'YES/NO replace the player buttons')
+  check(label(t.bank, 'confirmNewGameYes') == 'YES' and label(t.bank, 'confirmNewGameNo') == 'NO' and label(t.bank, 'buttonPressNewGame3') == '', 'YES/NO replace the player buttons')
   t.env.cancelNewGame()
-  check(treasury(t, 1) == 500 and label(t.bank, 'buttonPressNewGame3') == '3 Players', 'NO keeps the game')
-  t.env.buttonPressNewGame3()
+  check(treasury(t, 1) == 500 and label(t.bank, 'newGameButton') == 'NEW GAME', 'NO keeps the game')
+  t.env.buttonPressNewGame(); t.env.buttonPressNewGame3()
   t.env.confirmNewGame()
   check(treasury(t, 3) == 400 and treasury(t, 15) == 5300, '3 player game after YES')
-  check(label(t.bank, 'confirmNewGameYes') == '', 'YES button hidden again')
+  check(label(t.bank, 'confirmNewGameYes') == '' and label(t.bank, 'newGameButton') == 'NEW GAME', 'YES button hidden again')
 end
 
 do -- long log lines wrap to fit the Bank, and pages count display lines
@@ -1311,7 +1407,7 @@ do -- long log lines wrap to fit the Bank, and pages count display lines
   t.env.insertToLog('No seating draw: 1 player seated for a 3 player game; play order is the seat order, Priority Deal to a random seat')
   local text = label(t.bank, 'gameLogLabel')
   local count = 0
-  for line in text:gmatch('[^\n]+') do
+  for line in text:gmatch('[^\n]*%S[^\n]*') do   -- without the padding
     count = count + 1
     check(#line <= t.env.LOG_LINE_WIDTH, 'log line fits: ' .. line)
     if count > 1 then check(line:sub(1, 6) == t.env.LOG_INDENT, 'continuation is indented: ' .. line) end
@@ -1323,7 +1419,7 @@ do -- long log lines wrap to fit the Bank, and pages count display lines
     t.env.updateLog(page)
     local lines = 0
     for _ in label(t.bank, 'gameLogLabel'):gmatch('[^\n]+') do lines = lines + 1 end
-    check(lines <= t.env.LOG_LINES_PER_PAGE, 'page ' .. page .. ' has at most 12 lines, got ' .. lines)
+    check(lines <= t.env.LOG_LINES_PER_PAGE, 'page ' .. page .. ' has at most 8 lines, got ' .. lines)
   end
 end
 
@@ -1332,14 +1428,15 @@ do -- log pages
   t.env.gameLog = {}
   t.env.updateLog()
   check(label(t.bank, 'logPageLabel') == '1 / 1', 'empty log shows page 1 / 1')
-  check(label(t.bank, 'gameLogLabel') == '', 'empty log text')
+  check(label(t.bank, 'gameLogLabel'):find('%S') == nil, 'empty log text')
   for i = 1, 30 do t.env.insertToLog('line ' .. i) end
-  check(label(t.bank, 'logPageLabel') == '1 / 3', '30 lines make 3 pages')
-  t.env.nextLogPage(); t.env.nextLogPage(); t.env.nextLogPage()
-  check(label(t.bank, 'logPageLabel') == '3 / 3', 'next stops at the last page')
-  check(select(2, label(t.bank, 'gameLogLabel'):gsub('\n', '')) == 6, 'last page has 6 lines')
-  t.env.prevLogPage(); t.env.prevLogPage(); t.env.prevLogPage()
-  check(label(t.bank, 'logPageLabel') == '1 / 3', 'prev stops at page 1')
+  check(label(t.bank, 'logPageLabel') == '1 / 4', '30 lines make 4 pages')
+  for _ = 1, 5 do t.env.nextLogPage() end
+  check(label(t.bank, 'logPageLabel') == '4 / 4', 'next stops at the last page')
+  check(select(2, label(t.bank, 'gameLogLabel'):gsub('line', '')) == 6, 'last page has 6 lines')
+  check(select(2, label(t.bank, 'gameLogLabel'):gsub('\n', '')) == 7, 'padded to 8 lines, so the text stays in place')
+  for _ = 1, 5 do t.env.prevLogPage() end
+  check(label(t.bank, 'logPageLabel') == '1 / 4', 'prev stops at page 1')
 end
 
 do -- loading a save keeps money and log
@@ -1420,7 +1517,7 @@ do -- automatic setup can be switched off: then only the money is set up
   check(treasury(t, 1) == 400 and treasury(t, 15) == 6500 - 1200, 'money still set up')
   check(t.env.gameLog[1]:find('Automatic setup off', 1, true) ~= nil, 'log says the table is left to the players')
   check(button(t.bank, 'autoSetupButton').width == 0, 'switch hidden once the game starts')
-  check(label(t.bank, 'newGameLabel') == 'Start a New Game', 'label back to Start a New Game')
+  check(label(t.bank, 'newGameLabel') == '', 'label gone once the game starts')
   t.env.toggleAutoSetup()
   check(t.env.autoSetup == false, 'switch does nothing once the game started')
   check(button(t.bank, 'autoDraftButton').width == 0, 'draft switch hidden once the game starts')
@@ -2402,7 +2499,7 @@ local function orderPanel(t)
   return table.concat(list, ',')
 end
 local function payZero(t, entity)
-  t.env.resetOperations(); t.env.buttonPressPayoutCompany(); t.env['entityButtonPress' .. entity]()
+  t.env.resetOperations(); t.env['entityButtonPress' .. entity]()
   type(t, '0'); t.env.withholdDividends(nil, 'Red')
 end
 
@@ -2438,7 +2535,7 @@ do -- operating order (4.2, 4.31, 4.32)
   check(warnings(t, 'OR 1.1 order:') == 1, 'only once')
 
   -- An independent's payout marks it
-  t.env.buttonPressPayoutCompany(); t.env.entityButtonPress14(); type(t, '40'); t.env.payHalfDividends(nil, 'Red')
+  t.env.entityButtonPress14(); type(t, '40'); t.env.payHalfDividends(nil, 'Red')
   check(orderPanel(t) == 'MS done,> B4 <,C&O,GT,NY,PR', 'MS operated, got ' .. orderPanel(t))
   check(lastMessage(t) == 'Next to operate: B4', 'says who is next: ' .. lastMessage(t))
   -- A click marks and unmarks

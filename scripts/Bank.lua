@@ -7,7 +7,7 @@
 --   2. Button layout
 --   3. Load, save and refresh
 --   4. Keypad
---   5. FROM / TO / payout company selection
+--   5. Selection and payment buttons
 --   6. Money transfers
 --   7. Dividends (7b independents, 7c private income)
 --   8. Game log
@@ -17,9 +17,6 @@
 --  10. New game
 --
 -- TODO Add scripted Train Limits
--- TODO Cancel selection process if anything else is clicked
--- TODO Highlight (maybe a blinking effect with color and timers) the selected To/From/PayoutCompany or Entity and cancel the selection after a timer
--- TODO When selecting the payout company clear transfer from/to and vice-versa
 
 ----------------------------------------------------------------------------
 -- 1. Entities and rules data
@@ -49,6 +46,10 @@ MAX_DIGITS = 5         -- longest value the keypad accepts
 
 LIGHT_GREY = {230/255, 230/255, 230/255}
 BLACK = {0, 0, 0}
+GOLD = {0.85, 0.6, 0}                 -- frame of the selected seat or company
+PALE, PALE_TEXT = {0.93, 0.91, 0.87}, {0.5, 0.5, 0.5}   -- a payment that is not possible now
+CREAM = {0.97, 0.95, 0.91}            -- behind the log, over the board's drawing
+CONFIRM_RED = {170/255, 0, 0}
 WHITE = {1, 1, 1}
 
 gameEntities = {
@@ -111,6 +112,12 @@ function hasTreasury(entity)
   return type(entity) == 'number' and entity >= FIRST_SEAT and entity <= BANK
 end
 
+-- 18 or 12.5, never 18.0
+function money(value)
+  if value == math.floor(value) then return string.format('$%d', value) end
+  return '$' .. value
+end
+
 -- Holders are the entities with a zone where share cards are counted
 function shareHolders()
   local holders = {}
@@ -146,79 +153,78 @@ local function addButton(name, parameters)
   table.insert(buttonOrder, name)
 end
 
--- Entity buttons: a 5 x 3 grid (seats, companies, privates and bank)
-for entity = FIRST_SEAT, BANK do
+-- The gold frame of the selected seat or company: a larger button just under it
+addButton('selectionFrame', {position = {0, 0.09, 0}, color = GOLD})
+
+-- Seats, companies and independents: a 5 x 3 grid with each treasury
+local function entityPosition(entity, y)
+  return {-1.14 + 0.57 * ((entity - 1) % 5), y, -1.86 + 0.33 * math.floor((entity - 1) / 5)}
+end
+for entity = FIRST_SEAT, LAST_PRIVATE do
   local data = gameEntities[entity]
-  local column, row = (entity - 1) % 5, math.floor((entity - 1) / 5)
-  local color, fontColor = LIGHT_GREY, BLACK
-  if isCompany(entity) or entity == BANK then
-    color, fontColor = data.color, data.font_color
-  end
   addButton('entityButton' .. entity, {
-    label = data.name, click_function = 'entityButtonPress' .. entity,
-    position = {-1.14 + 0.57 * column, 0.1, -1.9 + 0.27 * row},
-    width = 920, height = 400, font_size = 250, color = color, font_color = fontColor,
+    label = data.name, click_function = 'entityButtonPress' .. entity, position = entityPosition(entity, 0.1),
+    width = 920, height = 480, font_size = 185,
+    color = isCompany(entity) and data.color or LIGHT_GREY, font_color = data.font_color,
+    tooltip = 'Select ' .. data.name,
   })
   -- click_function can't pass parameters, so each entity gets its own function
-  _G['entityButtonPress' .. entity] = function() selectEntity(entity) end
+  _G['entityButtonPress' .. entity] = function(obj, playerColor) selectEntity(entity, playerColor) end
 end
 
-addButton('operationValueLabel', {label = '$', position = {-0.88, 0.1, -0.28}, width = 1300, height = 400, font_size = 250})
-addButton('buttonTo', {label = 'TO:', click_function = 'buttonPressTo', position = {0.8, 0.1, -0.82}, width = 1300, height = 400, font_size = 120})
-addButton('buttonFrom', {label = 'FROM:', click_function = 'buttonPressFrom', position = {-0.8, 0.1, -0.82}, width = 1300, height = 400, font_size = 120})
-addButton('transferButton', {label = 'TRANSFER', click_function = 'buttonPressTransfer', position = {0, 0.1, -0.82}, width = 1300, height = 400, font_size = 120})
-
--- Keypad: 1-9 in a 3 x 3 grid, then 0, DEL and CLR
+-- Who is selected, the amount and the keypad
+addButton('selectedLabel', {position = {0, 0.1, -0.9}, font_size = 210})
+addButton('operationValueLabel', {label = '$', position = {-0.97, 0.1, -0.62}, width = 1330, height = 400, font_size = 250, color = WHITE})
 for digit = 1, 9 do
   local column, row = (digit - 1) % 3, math.floor((digit - 1) / 3)
   addButton('b' .. digit, {
     label = tostring(digit), click_function = 'keypadButtonPress' .. digit,
-    position = {-1.15 + 0.27 * column, 0.1, 0.53 - 0.27 * row},
-    width = 400, height = 400, font_size = 300,
+    position = {-1.24 + 0.27 * column, 0.1, 0.19 - 0.27 * row},
+    width = 410, height = 410, font_size = 300,
   })
 end
-addButton('b0', {label = '0', click_function = 'keypadButtonPress0', position = {-1.15, 0.1, 0.8}, width = 400, height = 400, font_size = 300})
-addButton('bdelete', {label = 'DEL', click_function = 'keypadBackspace', position = {-0.88, 0.1, 0.8}, width = 400, height = 400, tooltip = 'Delete the last digit'})
-addButton('bclear', {label = 'CLR', click_function = 'resetOperations', position = {-0.61, 0.1, 0.8}, width = 400, height = 400, tooltip = 'Clear value, FROM, TO and company'})
+addButton('b0', {label = '0', click_function = 'keypadButtonPress0', position = {-1.24, 0.1, 0.46}, width = 410, height = 410, font_size = 300})
+addButton('bdelete', {label = 'DEL', click_function = 'keypadBackspace', position = {-0.97, 0.1, 0.46}, width = 410, height = 410, tooltip = 'Delete the last digit'})
+addButton('bclear', {label = 'CLR', click_function = 'clearPressed', position = {-0.7, 0.1, 0.46}, width = 410, height = 410, tooltip = 'Clear the amount. Click again to clear the selection'})
 for digit = 0, 9 do
   _G['keypadButtonPress' .. digit] = function() numberPressed(tostring(digit)) end
 end
 
-addButton('bankLabel', {label = 'The Bank', position = {-0.45, 0.1, -2.17}, font_size = 250, alignment = 2})
-addButton('bankTreasuryLabel', {label = '$', position = {1.2, 0.1, -2.17}, font_size = 250, alignment = 2})
+-- Payments of the selected seat or company (section 5 writes their text)
+addButton('payFullButton', {click_function = 'payFullDividends', position = {0.46, 0.1, -0.62}, width = 3230, height = 400, font_size = 155})
+addButton('payHalfButton', {click_function = 'payHalfDividends', position = {0.46, 0.1, -0.35}, width = 3230, height = 400, font_size = 155})
+addButton('WithholdButton', {click_function = 'withholdDividends', position = {0.46, 0.1, -0.08}, width = 3230, height = 400, font_size = 155})
+addButton('paysBankButton', {label = 'PAYS\nTHE BANK', click_function = 'paysBank', position = {-0.145, 0.1, 0.325}, width = 1000, height = 850, font_size = 170})
+addButton('getsButton', {label = 'GETS\nFROM BANK', click_function = 'getsFromBank', position = {0.46, 0.1, 0.325}, width = 1000, height = 850, font_size = 170})
+addButton('paysAnotherButton', {label = 'PAYS\nANOTHER', click_function = 'paysAnother', position = {1.065, 0.1, 0.325}, width = 1000, height = 850, font_size = 170})
+
+addButton('bankLabel', {label = 'The Bank', position = {-0.45, 0.1, -2.2}, font_size = 250, alignment = 2})
+addButton('bankTreasuryLabel', {label = '$', position = {1.2, 0.1, -2.2}, font_size = 250, alignment = 2})
 
 -- Game log
-addButton('gameLogLabel', {position = {0.55, 0.1, 0.18}, alignment = 2})
-addButton('nextLogPageButton', {label = '>', click_function = 'nextLogPage', position = {0.82, 0.1, 0.8}, width = 200, height = 200, font_size = 200, color = {230/255, 230/255, 230/255, 0}})
-addButton('prevLogPageButton', {label = '<', click_function = 'prevLogPage', position = {0.28, 0.1, 0.8}, width = 200, height = 200, font_size = 200, color = {230/255, 230/255, 230/255, 0}})
-addButton('nextLogPageLabel', {label = '>', position = {0.82, 0.1, 0.8}, font_size = 200})
-addButton('prevLogPageLabel', {label = '<', position = {0.28, 0.1, 0.8}, font_size = 200})
-addButton('logPageLabel', {position = {0.55, 0.1, 0.8}})
+addButton('gameLogLabel', {position = {0, 0.1, 1.17}, width = 4800, height = 1750, font_size = 180, alignment = 2, color = CREAM})
+addButton('nextLogPageButton', {label = '>', click_function = 'nextLogPage', position = {0.27, 0.1, 1.77}, width = 200, height = 200, font_size = 200, color = {230/255, 230/255, 230/255, 0}})
+addButton('prevLogPageButton', {label = '<', click_function = 'prevLogPage', position = {-0.27, 0.1, 1.77}, width = 200, height = 200, font_size = 200, color = {230/255, 230/255, 230/255, 0}})
+addButton('nextLogPageLabel', {label = '>', position = {0.27, 0.1, 1.77}, font_size = 200})
+addButton('prevLogPageLabel', {label = '<', position = {-0.27, 0.1, 1.77}, font_size = 200})
+addButton('logPageLabel', {position = {0, 0.1, 1.77}})
 
--- Dividends
-addButton('buttonPayoutCompany', {label = 'COMPANY:', click_function = 'buttonPressPayoutCompany', position = {-0.93, 0.1, 1.34}, width = 1000, height = 400, font_size = 120})
-addButton('payFullButton', {label = 'PAY FULL', click_function = 'payFullDividends', position = {-0.31, 0.1, 1.34}, width = 1000, height = 400})
-addButton('payHalfButton', {label = 'PAY HALF', click_function = 'payHalfDividends', position = {0.31, 0.1, 1.34}, width = 1000, height = 400})
-addButton('WithholdButton', {label = 'WITHHOLD', click_function = 'withholdDividends', position = {0.93, 0.1, 1.34}, width = 1000, height = 400})
-
--- Private income, paid at the start of each operating round
-addButton('privateIncomeButton', {label = 'PRIVATE INCOME', click_function = 'buttonPressPrivateIncome', position = {0, 0.1, 1.62}, width = 2000, height = 300, font_size = 130})
-
--- New game: four player count buttons, swapped for YES / NO while asking
-addButton('newGameLabel', {label = 'Start a New Game', position = {0, 0.1, 1.88}, font_size = 200})
+-- The bottom of the board: PRIVATE INCOME and NEW GAME during a game. The
+-- rest shows before a game and after a click on NEW GAME (section 10).
+addButton('privateIncomeButton', {click_function = 'buttonPressPrivateIncome', position = {-0.5, 0.1, 2.08}, width = 3100, height = 400})
+addButton('newGameButton', {click_function = 'buttonPressNewGame', position = {0.93, 0.1, 2.08}, font_size = 150,
+  tooltip = 'Start a new game: asks for the number of players'})
+addButton('newGameLabel', {position = {0, 0.1, 1.93}, font_size = 180})
 for playerCount = 2, 5 do
-  addButton('buttonPressNewGame' .. playerCount, {
-    label = playerCount .. ' Players', click_function = 'buttonPressNewGame' .. playerCount,
-    position = {-0.93 + 0.62 * (playerCount - 2), 0.1, 2.15}, width = 1000, height = 400, font_size = 200,
-  })
+  addButton('buttonPressNewGame' .. playerCount, {click_function = 'buttonPressNewGame' .. playerCount, position = {0, 0.1, 2.16}, font_size = 200})
   _G['buttonPressNewGame' .. playerCount] = function() askNewGame(playerCount) end
 end
-addButton('autoSetupButton', {click_function = 'toggleAutoSetup', position = {0.93, 0.1, 1.88}, font_size = 130,
+addButton('autoSetupButton', {click_function = 'toggleAutoSetup', position = {0.93, 0.1, 1.93}, font_size = 130,
   tooltip = 'Click to switch. ON: the table is set up for the number of players. OFF: only the money; set up the table by hand or with house rules'})
-addButton('autoDraftButton', {click_function = 'toggleAutoDraft', position = {0.31, 0.1, 1.88}, font_size = 130,
+addButton('autoDraftButton', {click_function = 'toggleAutoDraft', position = {0.31, 0.1, 1.93}, font_size = 130,
   tooltip = 'Click to switch. ON: the private draft runs by itself after the setup (3 to 5 players). OFF: draft the privates by hand'})
-addButton('confirmNewGameYes', {click_function = 'confirmNewGame', position = {-0.62, 0.1, 2.15}, font_size = 200, color = {170/255, 0, 0}, font_color = WHITE})
-addButton('confirmNewGameNo', {click_function = 'cancelNewGame', position = {0.62, 0.1, 2.15}, font_size = 200})
+addButton('confirmNewGameYes', {click_function = 'confirmNewGame', position = {-0.62, 0.1, 2.16}, font_size = 200, color = CONFIRM_RED, font_color = WHITE})
+addButton('confirmNewGameNo', {click_function = 'cancelNewGame', position = {0.62, 0.1, 2.16}, font_size = 200})
 
 -- Buttons that work before the game is set up. TTS buttons have no disabled
 -- state, so the others are shown disabled: no size (no background, no clicks)
@@ -226,7 +232,7 @@ addButton('confirmNewGameNo', {click_function = 'cancelNewGame', position = {0.6
 local ALWAYS_ON = {
   bankLabel = true, bankTreasuryLabel = true, gameLogLabel = true, logPageLabel = true,
   nextLogPageButton = true, prevLogPageButton = true, nextLogPageLabel = true, prevLogPageLabel = true,
-  newGameLabel = true, confirmNewGameYes = true, confirmNewGameNo = true, autoSetupButton = true, autoDraftButton = true,
+  newGameLabel = true, newGameButton = true, confirmNewGameYes = true, confirmNewGameNo = true, autoSetupButton = true, autoDraftButton = true,
   buttonPressNewGame2 = true, buttonPressNewGame3 = true, buttonPressNewGame4 = true, buttonPressNewGame5 = true,
 }
 DISABLED_GREY = {150/255, 150/255, 150/255}
@@ -254,6 +260,17 @@ function editBankButton(name, changes)
   local button = buttonParameters[name]
   for key, value in pairs(changes or {}) do button[key] = value end
   self.editButton(shownButton(name))
+end
+
+-- The same, but only when something changes: for what each refresh redraws
+function setBankButton(name, changes)
+  local button = buttonParameters[name]
+  for key, value in pairs(changes) do
+    if button[key] ~= value then
+      editBankButton(name, changes)
+      return
+    end
+  end
 end
 
 -- Redraws every button, and the PHASE III buttons of the independents,
@@ -287,7 +304,6 @@ end
 
 shareCounts = {}       -- shareCounts[holder][company] = number of shares
 lastSharesPushed = {}  -- last share label sent to each board, to skip unchanged updates
-lastTooltips = {}      -- last payout tooltips, to skip unchanged updates
 privateOwners = {}     -- privateOwners[independent] = seat or company holding its card
 zoneCardNames = {}     -- zoneCardNames[holder][card name] = true, from the last refresh
 markerCardHolders = {} -- markerCardHolders[private name] = seat or company holding a MARKER_PRIVATES card
@@ -348,7 +364,7 @@ function onLoad(saved_data)
   -- Wait one frame so the other boards have created their buttons
   Wait.frames(function()
     showGameButtons()
-    showNewGameConfirmation(false)
+    showNewGameArea()
     updateTreasuryLabels()
     updateLog()
     pushRoundButton()
@@ -368,35 +384,42 @@ function refresh()
   checkPrices()
   checkPresidentSales()
   checkOperatingOrder()
-  payoutTooltipUpdate()
+  updatePayments()
   privateIncomeTooltipUpdate()
 end
 
--- Update the Treasury labels for all entities
+-- Shows every treasury, on the boards and on the Bank's buttons
 function updateTreasuryLabels()
   for entity = FIRST_SEAT, LAST_PRIVATE do
-    local board = getObjectFromGUID(gameEntities[entity].board)
-    if board ~= nil then
-      board.call('updateTreasury', {gameEntities[entity].treasury})
-    end
+    local data = gameEntities[entity]
+    local board = getObjectFromGUID(data.board)
+    if board ~= nil then board.call('updateTreasury', {data.treasury}) end
+    local inGame = gameStarted and not removedEntities[entity]
+    setBankButton('entityButton' .. entity, {label = data.name .. (inGame and '\n' .. money(data.treasury) or '')})
   end
-  editBankButton('bankTreasuryLabel', {label = '$' .. gameEntities[BANK].treasury})
+  setBankButton('bankTreasuryLabel', {label = money(gameEntities[BANK].treasury)})
+  updatePayments()
 end
 
 ----------------------------------------------------------------------------
 -- 4. Keypad
 ----------------------------------------------------------------------------
 
--- Returns the value on the keypad as a number, or nil if there is no valid value
+-- The number typed, also 0, or nil when nothing is typed
+function typedValue()
+  return tonumber(string.match(buttonParameters.operationValueLabel.label, '%d+'))
+end
+
+-- The number typed if it is more than $0, or nil
 function getOperationValue()
-  local value = tonumber(string.match(buttonParameters.operationValueLabel.label, '%d+'))
+  local value = typedValue()
   if value == nil or value <= 0 then return nil end
   return value
 end
 
 function setOperationValue(digits)
   editBankButton('operationValueLabel', {label = '$' .. digits})
-  payoutTooltipUpdate()
+  updatePayments()
 end
 
 -- Clear the current transfer value
@@ -421,82 +444,178 @@ function keypadBackspace()
 end
 
 ----------------------------------------------------------------------------
--- 5. FROM / TO / payout company selection
+-- 5. Selection and payment buttons
 --
--- Clicking FROM, TO or SELECT COMPANY marks that slot as waiting (-1), and the
--- next entity clicked fills it. Clicking an entity first and the slot after
--- also works (waitForSelection).
+-- A click on a seat or company selects it: it gets a gold frame and stays
+-- selected, also after a payment. The payment buttons then act for it with
+-- the amount typed, and show what will happen. A payment that is not possible
+-- is pale; a click on it says why. PAYS ANOTHER waits for a click on who
+-- receives the money.
 ----------------------------------------------------------------------------
 
--- How each selection slot looks when empty and when waiting for a click
-local slots = {
-  from    = {button = 'buttonFrom',          empty = 'FROM:',           waiting = 'SELECT WHO FROM', prefix = 'FROM:\n'},
-  to      = {button = 'buttonTo',            empty = 'TO:',             waiting = 'SELECT WHO TO',   prefix = 'TO:\n'},
-  payout  = {button = 'buttonPayoutCompany', empty = 'COMPANY:',        waiting = 'SELECT\nCOMPANY:', prefix = ''},
-}
-selected = {from = 0, to = 0, payout = 0}
+selected = nil           -- the selected seat, company or independent
+local framed = nil       -- where the gold frame is
+pickingReceiver = false  -- PAYS ANOTHER waits for a click on the receiver
 
-local function showSlot(slot, state)
-  local s = slots[slot]
-  local changes = {label = s.empty, color = LIGHT_GREY, font_color = BLACK}
-  if state == 'waiting' then
-    changes = {label = s.waiting, color = WHITE, font_color = BLACK}
-  elseif state == 'selected' then
-    local data = gameEntities[selected[slot]]
-    changes = {label = s.prefix .. data.name, color = data.color, font_color = data.font_color}
+-- A seat or company was clicked
+function selectEntity(entity, playerColor)
+  if pickingReceiver and entity ~= selected then
+    pickingReceiver = false
+    makeTransfer(entity, selected, playerColor)
+    updatePayments()
+    return
   end
-  if slot == 'payout' then
-    changes.font_size = (state == 'selected') and 250 or 120
-  end
-  editBankButton(s.button, changes)
+  pickingReceiver = false
+  selected = entity
+  updatePayments()
 end
 
--- Clear the current transfer value, FROM, TO and payout company
+-- Clears the amount and the selection
 function resetOperations()
-  selected = {from = 0, to = 0, payout = 0}
-  waitForSelection = false
-  for slot in pairs(slots) do showSlot(slot, 'empty') end
-  editBankButton('operationValueLabel', {label = '$'})
+  selected = nil
+  pickingReceiver = false
+  operationValueClear()
 end
 
--- Starts waiting for an entity click in a slot. Only one slot waits at a time.
-local function pressSlot(slot)
-  if waitForSelection then
-    selected[slot] = -1
-    selectEntity(lastSelected)
+-- CLR: the amount first, then the selection
+function clearPressed()
+  if typedValue() == nil and not pickingReceiver then
+    resetOperations()
     return
   end
-  for other, value in pairs(selected) do
-    if other ~= slot and value == -1 then return end
-  end
-  selected[slot] = -1
-  showSlot(slot, 'waiting')
+  pickingReceiver = false
+  operationValueClear()
 end
 
-function buttonPressFrom() pressSlot('from') end
-function buttonPressTo() pressSlot('to') end
-function buttonPressPayoutCompany() pressSlot('payout') end
+-- What a corporation's payout does to its price: 'price to $112', or '' with no token
+local function pricePreview(company, payout)
+  local now = sharePrices[company]
+  if now == nil then return '' end
+  local column = math.max(1, math.min(#PRICE_TRACK, now.column + priceStepsForPayout(payout, now.price)))
+  if column == now.column then return ', price stays $' .. now.price end
+  return ', price to $' .. PRICE_TRACK[column]
+end
 
--- Fills the waiting slot with the entity clicked
-function selectEntity(entity)
-  local slot = nil
-  if selected.from == -1 then
-    slot = 'from'
-  elseif selected.to == -1 then
-    slot = 'to'
-  elseif selected.payout == -1 and canPayOut(entity) then
-    slot = 'payout'
-  end
+-- Why the selected company cannot pay out the typed run, or nil
+function runProblem(kind)
+  local run = typedValue()
+  if run == nil then return 'Type the run value first' .. (kind == 'withhold' and ' (0 when it ran nothing)' or '') end
+  if run % 10 ~= 0 then return 'A run is always a multiple of $10' end
+  if run == 0 and kind ~= 'withhold' then return 'A run of $0 can only be withheld' end
+  return nil
+end
 
-  if slot == nil then
-    lastSelected = entity
-    waitForSelection = true
-    return
+-- Why an independent cannot run for its owner, or nil
+function independentProblem(independent, owner)
+  local name, state = gameEntities[independent].name, independents[independent]
+  if state == nil or state.status == 'closed' then return name .. ' is closed' end
+  if state.status == 'bought' then
+    return name .. ' was bought by ' .. gameEntities[state.boughtBy].name .. ': its train now runs for that corporation'
   end
-  selected[slot] = entity
-  waitForSelection = false
-  showSlot(slot, 'selected')
-  if slot == 'payout' then payoutTooltipUpdate() end
+  if owner == nil then return 'Nobody owns ' .. name .. ': put its private card on a player board' end
+  if not isSeat(owner) then
+    return name .. ' belongs to ' .. gameEntities[owner].name .. ': its train now runs for that corporation'
+  end
+  return nil
+end
+
+-- 'Seat 1 $72', for each holder paid by a run
+local function payoutLines(company, perShare, retained, countOf)
+  local lines = {}
+  for seat = FIRST_SEAT, LAST_SEAT do
+    local shares = countOf(seat, company)
+    if shares > 0 and perShare > 0 then table.insert(lines, gameEntities[seat].name .. ' ' .. money(shares * perShare)) end
+  end
+  local own = countOf(company, company) * perShare + retained
+  if own > 0 then table.insert(lines, gameEntities[company].name .. ' ' .. money(own)) end
+  return lines
+end
+
+local PAYMENT_TITLES = {payfull = 'PAY FULL', payhalf = 'PAY HALF', withhold = 'WITHHOLD'}
+local HIDDEN = {label = '', tooltip = '', width = 0, height = 0}
+
+local function showPayment(name, title, result, problem)
+  setBankButton(name, {
+    label = title .. '\n' .. (problem or result), width = 3230, height = 400,
+    color = problem and PALE or LIGHT_GREY, font_color = problem and PALE_TEXT or BLACK,
+  })
+end
+
+-- The three dividend buttons for the selected company
+local function updateDividendButtons()
+  if isSeat(selected) then
+    for _, name in ipairs({'payFullButton', 'payHalfButton', 'WithholdButton'}) do setBankButton(name, HIDDEN) end
+  elseif isIndependent(selected) then
+    -- Always split 50/50 with the owner (6.72): one button
+    local owner = privateOwners[selected]
+    local problem, result = independentProblem(selected, owner) or runProblem(), ''
+    if problem == nil then
+      local half = money(typedValue() / 2)
+      result = gameEntities[owner].name .. ' ' .. half .. ', ' .. gameEntities[selected].name .. ' ' .. half
+    end
+    -- The long reasons are for the click; the button has room for the first part
+    showPayment('payFullButton', 'SPLIT 50/50', result, problem and problem:match('^[^:]+'))
+    setBankButton('payFullButton', {tooltip = 'An independent railroad always splits its run with its owner'})
+    setBankButton('payHalfButton', HIDDEN)
+    setBankButton('WithholdButton', HIDDEN)
+  else
+    for name, kind in pairs({payFullButton = 'payfull', payHalfButton = 'payhalf', WithholdButton = 'withhold'}) do
+      local problem = selected == nil and 'Select a company first' or runProblem(kind)
+      local result, tooltip = '', ''
+      if problem == nil then
+        local perShare, retained = payoutValues(kind, typedValue())
+        if typedValue() == 0 then
+          result = 'ran nothing'
+        elseif kind == 'withhold' then
+          result = 'keeps ' .. money(retained)
+        else
+          result = money(perShare) .. ' a share' .. (retained > 0 and ', keeps ' .. money(retained) or '')
+        end
+        result = result .. pricePreview(selected, perShare * 10)
+        tooltip = table.concat(payoutLines(selected, perShare, retained, countShown), '\n')
+      end
+      showPayment(name, PAYMENT_TITLES[kind], result, problem)
+      setBankButton(name, {tooltip = tooltip})
+    end
+  end
+end
+
+-- Shares of a company on a board, from the last refresh
+function countShown(holder, company)
+  return shareCounts[holder] and shareCounts[holder][company] or 0
+end
+
+-- Redraws the selection and the payment buttons. Runs after each click and
+-- each refresh (shares and prices move); only edits what changed.
+function updatePayments()
+  local amount = getOperationValue()
+  local text = 'Click a seat or a company'
+  if selected ~= nil then
+    local data = gameEntities[selected]
+    text = data.name .. '  ' .. money(data.treasury)
+    if sharePrice(selected) ~= nil then text = text .. '  -  share price $' .. sharePrice(selected) end
+    if pickingReceiver then text = data.name .. ' pays ' .. money(amount or 0) .. ' to: click who receives' end
+    setBankButton('selectionFrame', {width = 1010, height = 570})
+    if framed ~= selected then
+      framed = selected
+      editBankButton('selectionFrame', {position = entityPosition(selected, 0.09)})
+    end
+  else
+    setBankButton('selectionFrame', {width = 0, height = 0})
+  end
+  setBankButton('selectedLabel', {label = text})
+  updateDividendButtons()
+  local ready = selected ~= nil and amount ~= nil
+  local canPay = ready and gameEntities[selected].treasury >= amount
+  local function look(possible)
+    return {color = possible and LIGHT_GREY or PALE, font_color = possible and BLACK or PALE_TEXT}
+  end
+  setBankButton('paysBankButton', look(canPay))
+  setBankButton('getsButton', look(ready))
+  local another = look(canPay)
+  another.label = 'PAYS\nANOTHER'
+  if pickingReceiver then another = {label = 'CANCEL', color = GOLD, font_color = BLACK} end
+  setBankButton('paysAnotherButton', another)
 end
 
 ----------------------------------------------------------------------------
@@ -510,25 +629,58 @@ function requireGame(playerColor)
   return false
 end
 
-function buttonPressTransfer(obj, playerColor)
-  local value = getOperationValue()
-  if not requireGame(playerColor) then
-    return
-  elseif value == nil then
-    warn('Type a value greater than $0 first', playerColor)
-  elseif not hasTreasury(selected.from) or not hasTreasury(selected.to) then
-    warn('Select who pays (FROM) and who receives (TO) first', playerColor)
-  elseif selected.from == selected.to then
-    warn('FROM and TO are the same', playerColor)
-  elseif transferFunds(value, selected.to, selected.from, playerColor) then
-    operationValueClear()
+-- Moves the typed amount. Returns true if it was paid; the selection stays.
+function makeTransfer(target, source, playerColor)
+  if not requireGame(playerColor) then return false end
+  if selected == nil then
+    warn('Select a seat or a company first', playerColor)
+    return false
   end
+  local value = getOperationValue()
+  if value == nil then
+    warn('Type a value greater than $0 first', playerColor)
+    return false
+  end
+  local paid = transferFunds(value, target, source, playerColor)
+  if paid then operationValueClear() end
+  return paid
+end
+
+function paysBank(obj, playerColor)
+  pickingReceiver = false
+  makeTransfer(BANK, selected, playerColor)
+  updatePayments()
+end
+
+function getsFromBank(obj, playerColor)
+  pickingReceiver = false
+  makeTransfer(selected, BANK, playerColor)
+  updatePayments()
+end
+
+-- The next seat or company clicked receives the money (selectEntity)
+function paysAnother(obj, playerColor)
+  if pickingReceiver then
+    pickingReceiver = false
+  elseif not requireGame(playerColor) then
+    return
+  elseif selected == nil then
+    warn('Select a seat or a company first', playerColor)
+  elseif getOperationValue() == nil then
+    warn('Type a value greater than $0 first', playerColor)
+  elseif gameEntities[selected].treasury < getOperationValue() then
+    warn(gameEntities[selected].name .. ' only has ' .. money(gameEntities[selected].treasury), playerColor)
+  else
+    pickingReceiver = true
+  end
+  updatePayments()
 end
 
 -- Transfer values between target and source treasury.
 -- Only the Bank may go below $0 (that means the Bank is broken).
+-- quiet: no chat or log line; the caller writes one for the whole payment.
 -- Returns true if the transfer happened.
-function transferFunds(transferValue, target, source, playerColor)
+function transferFunds(transferValue, target, source, playerColor, quiet)
   local value = tonumber(transferValue)
   if value == nil or value <= 0 then return false end
   if not hasTreasury(target) or not hasTreasury(source) or target == source then return false end
@@ -536,7 +688,7 @@ function transferFunds(transferValue, target, source, playerColor)
   local sourceEntity = gameEntities[source]
   local targetEntity = gameEntities[target]
   if source ~= BANK and sourceEntity.treasury < value then
-    warn(sourceEntity.name .. ' only has $' .. sourceEntity.treasury .. ', cannot pay $' .. value, playerColor)
+    warn(sourceEntity.name .. ' only has ' .. money(sourceEntity.treasury) .. ', cannot pay ' .. money(value), playerColor)
     return false
   end
 
@@ -545,9 +697,11 @@ function transferFunds(transferValue, target, source, playerColor)
   sourceEntity.treasury = sourceEntity.treasury - value
 
   updateTreasuryLabels()
-  local message = 'Transferred $' .. value .. ' from ' .. sourceEntity.name .. ' to ' .. targetEntity.name
-  printToAll(message)
-  insertToLog(message)
+  local message = 'Transferred ' .. money(value) .. ' from ' .. sourceEntity.name .. ' to ' .. targetEntity.name
+  if not quiet then
+    printToAll(message)
+    insertToLog(message)
+  end
 
   if bankBefore >= 0 and gameEntities[BANK].treasury < 0 then
     broadcastToAll('The Bank is broken! ($' .. gameEntities[BANK].treasury .. ')', {1, 0.2, 0.2})
@@ -571,132 +725,79 @@ function payoutValues(kind, runValue)
   return 0, runValue -- withhold
 end
 
-function payoutTooltipUpdate()
-  local runValue = getOperationValue()
-  local company = selected.payout
-  local full, half, withhold = '', '', ''
-  if isIndependent(company) and runValue ~= nil then
-    local name = gameEntities[company].name
-    local note = name .. ' is an independent railroad: its revenue is always split 50/50 (use PAY HALF)'
-    local owner = privateOwners[company]
-    local state = independents[company]
-    full, withhold = note, note
-    if state.status == 'closed' then
-      half = name .. ' is closed'
-    elseif state.status == 'bought' then
-      half = name .. ' was bought by ' .. gameEntities[state.boughtBy].name
-    elseif owner == nil then
-      half = 'Nobody owns ' .. name .. ' yet'
-    elseif not isSeat(owner) then
-      half = name .. ' belongs to ' .. gameEntities[owner].name
-    else
-      half = gameEntities[owner].name .. ' will be paid $' .. runValue / 2 .. '\n' .. name .. ' will keep $' .. runValue / 2
-    end
-  elseif isCompany(company) and runValue ~= nil and shareCounts[FIRST_SEAT] ~= nil then
-    local companyName = gameEntities[company].name
-    local perShareFull = payoutValues('payfull', runValue)
-    local perShareHalf, retained = payoutValues('payhalf', runValue)
-
-    local fullLines, halfLines = {}, {}
-    for seat = FIRST_SEAT, LAST_SEAT do
-      local shares = shareCounts[seat][company]
-      if shares > 0 then
-        table.insert(fullLines, gameEntities[seat].name .. ' will be paid $' .. shares * perShareFull)
-        table.insert(halfLines, gameEntities[seat].name .. ' will be paid $' .. shares * perShareHalf)
-      end
-    end
-    local companyShares = shareCounts[company][company]
-    if companyShares > 0 then
-      table.insert(fullLines, companyName .. ' will be paid $' .. companyShares * perShareFull)
-    end
-    if companyShares > 0 or retained > 0 then
-      table.insert(halfLines, companyName .. ' will be paid $' .. (companyShares * perShareHalf + retained) ..
-        '\n($' .. companyShares * perShareHalf .. ' in company shares + $' .. retained .. ' retained)')
-    end
-    full = table.concat(fullLines, '\n')
-    half = table.concat(halfLines, '\n')
-    withhold = companyName .. ' will Withhold $' .. runValue
-  end
-  setTooltip('payFullButton', full)
-  setTooltip('payHalfButton', half)
-  setTooltip('WithholdButton', withhold)
-end
-
-function setTooltip(buttonName, tooltip)
-  if lastTooltips[buttonName] ~= tooltip then
-    lastTooltips[buttonName] = tooltip
-    editBankButton(buttonName, {tooltip = tooltip})
-  end
-end
-
 function payFullDividends(obj, playerColor) payDividends('payfull', playerColor) end
 function payHalfDividends(obj, playerColor) payDividends('payhalf', playerColor) end
 function withholdDividends(obj, playerColor) payDividends('withhold', playerColor) end
 
 function payDividends(kind, playerColor)
-  local runValue = getOperationValue()
-  local company = selected.payout
+  local company = selected
   if not requireGame(playerColor) then return end
+  pickingReceiver = false
   if not canPayOut(company) then
     warn('Select a company first', playerColor)
+    updatePayments()
     return
   end
-  -- A corporation with no train runs $0 (its first OR): type 0 and WITHHOLD
-  local typed = tonumber(string.match(buttonParameters.operationValueLabel.label, '%d+'))
-  if runValue == nil and kind == 'withhold' and typed == 0 and isCompany(company) then runValue = 0 end
-  if runValue == nil then
-    warn('Type the run value first (0 and WITHHOLD when it ran nothing)', playerColor)
+  if isIndependent(company) then kind = 'split' end
+  local problem = runProblem(kind)
+  if problem ~= nil then
+    warn(problem, playerColor)
     return
   end
-  if isIndependent(company) then
-    payIndependent(company, kind, runValue, playerColor)
+  if kind == 'split' then
+    payIndependent(company, typedValue(), playerColor)
     return
   end
 
-  local perShare, retained = payoutValues(kind, runValue)
+  local run = typedValue()
+  local name = gameEntities[company].name
+  local perShare, retained = payoutValues(kind, run)
   -- Count again now, so a share moved in the last half second is counted right
+  local counts = {}
+  local function countNow(holder) return counts[holder] end
+  for seat = FIRST_SEAT, LAST_SEAT do counts[seat] = countSharesNow(seat, company) end
+  counts[company] = countSharesNow(company, company)
   for seat = FIRST_SEAT, LAST_SEAT do
-    transferFunds(countSharesNow(seat, company) * perShare, seat, BANK)
+    transferFunds(counts[seat] * perShare, seat, BANK, nil, true)
   end
-  transferFunds(retained + countSharesNow(company, company) * perShare, company, BANK)
+  transferFunds(retained + counts[company] * perShare, company, BANK, nil, true)
+
+  local text
+  if run == 0 then
+    text = name .. ' ran nothing'
+  elseif kind == 'withhold' then
+    text = name .. ' ran ' .. money(run) .. ' and withheld it'
+  else
+    text = name .. ' ran ' .. money(run) .. ' and paid ' .. (kind == 'payfull' and 'full' or 'half') .. ': ' .. money(perShare) .. ' a share'
+    if retained > 0 then text = text .. ', kept ' .. money(retained) end
+  end
+  insertToLog(text)
+  local lines = payoutLines(company, perShare, retained, countNow)
+  printToAll(text .. (#lines > 0 and ' (' .. table.concat(lines, ', ') .. ')' or ''))
   incomePaid = false
-  resetOperations()
-  payoutTooltipUpdate()
+  operationValueClear()
   markOperated(company)
   payoutPriceMove(company, math.floor(perShare * 10 + 0.5))   -- a whole number, also in Lua 5.3+
 end
 
 -- An independent railroad splits its revenue 50/50, with no rounding,
 -- between its owner and its own treasury (rule 6.72). It cannot withhold.
-function payIndependent(independent, kind, runValue, playerColor)
-  local name = gameEntities[independent].name
-  if kind ~= 'payhalf' then
-    warn(name .. ' is an independent railroad: its revenue is always split 50/50. Use PAY HALF', playerColor)
-    return
-  end
-  local state = independents[independent]
-  if state.status == 'closed' then
-    warn(name .. ' is closed', playerColor)
-    return
-  end
-  if state.status == 'bought' then
-    warn(name .. ' was bought by ' .. gameEntities[state.boughtBy].name .. ': its train now runs for that corporation', playerColor)
-    return
-  end
+function payIndependent(independent, run, playerColor)
   local owner = findPrivateOwnerNow(independent)
-  if owner == nil then
-    warn('Nobody owns ' .. name .. ': put its private card on a player board', playerColor)
+  local problem = independentProblem(independent, owner)
+  if problem ~= nil then
+    warn(problem, playerColor)
     return
   end
-  if not isSeat(owner) then
-    warn(name .. ' belongs to ' .. gameEntities[owner].name .. ': its train now runs for that corporation', playerColor)
-    return
-  end
-  transferFunds(runValue / 2, owner, BANK)
-  transferFunds(runValue / 2, independent, BANK)
+  transferFunds(run / 2, owner, BANK, nil, true)
+  transferFunds(run / 2, independent, BANK, nil, true)
+  local half = money(run / 2)
+  local text = gameEntities[independent].name .. ' ran ' .. money(run) .. ': ' .. half .. ' to ' .. gameEntities[owner].name ..
+    ', ' .. half .. ' to ' .. gameEntities[independent].name
+  insertToLog(text)
+  printToAll(text)
   incomePaid = false
-  resetOperations()
-  payoutTooltipUpdate()
+  operationValueClear()
   markOperated(independent)
 end
 
@@ -902,7 +1003,7 @@ INCOME_CONFIRM_SECONDS = 4
 -- True once the income is paid, false again when a railroad pays out.
 -- A second click before that asks for confirmation (a double click).
 incomePaid = false
-local incomeConfirming = false
+incomeConfirming = false
 
 -- Who gets what: a list of {holder, total, privates = {names}}, seats first.
 -- namesOf(holder) gives the set of card names on that holder's board.
@@ -946,7 +1047,7 @@ function privateIncomeTooltipUpdate()
     end
     tooltip = table.concat(lines, '\n')
   end
-  setTooltip('privateIncomeButton', tooltip)
+  setBankButton('privateIncomeButton', {tooltip = tooltip})
 end
 
 local function showIncomeButton(confirm)
@@ -993,17 +1094,18 @@ function buttonPressPrivateIncome(obj, playerColor)
     showIncomeButton(false)
   end
 
-  local lines = {}
+  local lines, short = {}, {}
   local steamboatOwner = nil
   for _, item in ipairs(incomes) do
-    transferFunds(item.total, item.holder, BANK)
+    transferFunds(item.total, item.holder, BANK, nil, true)
     table.insert(lines, incomeLine(item))
+    table.insert(short, gameEntities[item.holder].name .. ' $' .. item.total)
     for _, name in ipairs(item.privates) do
       if name == 'Steamboat Company' and isSeat(item.holder) then steamboatOwner = item.holder end
     end
   end
   incomePaid = true
-  insertToLog('Private income paid')
+  insertToLog('Private income: ' .. table.concat(short, ', '))
   broadcastToAll('Private income: ' .. table.concat(lines, '; '), {1, 1, 1})
   -- Rule notes, Steamboat Company: before a corporation buys it, its owner
   -- assigns the port marker during the private income step
@@ -1017,7 +1119,7 @@ end
 -- 8. Game log
 ----------------------------------------------------------------------------
 
-LOG_LINES_PER_PAGE = 12
+LOG_LINES_PER_PAGE = 8
 logPage = 1
 
 function nextLogPage() updateLog(logPage + 1) end
@@ -1036,9 +1138,8 @@ local function setLogArrow(buttonName, labelName, enabled)
   editBankButton(labelName, {font_color = enabled and BLACK or {128/255, 128/255, 128/255}})
 end
 
--- The log label is centred on the Bank, so a line wider than this spills over
--- the keypad and off the Bank: longer entries wrap, continuation indented.
-LOG_LINE_WIDTH = 44
+-- A longer line would spill off the Bank: entries wrap, continuation indented
+LOG_LINE_WIDTH = 56
 LOG_INDENT = '      '
 
 -- Splits one log entry into display lines of at most LOG_LINE_WIDTH characters
@@ -1083,7 +1184,8 @@ function updateLog(pageToShow)
 
   editBankButton('logPageLabel', {label = logPage .. ' / ' .. totalPages})
   local text = ''
-  for _, line in ipairs(pages[logPage]) do text = text .. line .. '\n' end
+  -- Always a full page of lines, so the text stays in place
+  for i = 1, LOG_LINES_PER_PAGE do text = text .. (pages[logPage][i] or ' ') .. (i < LOG_LINES_PER_PAGE and '\n' or '') end
   editBankButton('gameLogLabel', {label = text})
 end
 
@@ -2023,7 +2125,15 @@ end
 -- 10. New game
 ----------------------------------------------------------------------------
 
-pendingPlayerCount = nil
+pendingPlayerCount = nil   -- waiting for YES or NO on a new game
+choosingPlayers = false    -- NEW GAME was clicked: waiting for the number of players
+
+-- NEW GAME: shows the numbers of players. A second button cancels.
+function buttonPressNewGame()
+  if not gameStarted then return end
+  choosingPlayers = true
+  showNewGameArea()
+end
 
 -- Asks for confirmation before resetting the game
 function askNewGame(playerCount)
@@ -2033,70 +2143,74 @@ function askNewGame(playerCount)
     return
   end
   pendingPlayerCount = playerCount
-  showNewGameConfirmation(true)
+  showNewGameArea()
 end
 
 function confirmNewGame()
   local playerCount = pendingPlayerCount
-  showNewGameConfirmation(false)
   if playerCount ~= nil then newGame(playerCount) end
 end
 
+-- NO, and CANCEL while choosing the number of players
 function cancelNewGame()
-  showNewGameConfirmation(false)
+  pendingPlayerCount, choosingPlayers = nil, false
+  showNewGameArea()
 end
 
--- Swaps the four player count buttons for YES / NO buttons, and back
-function showNewGameConfirmation(show)
+-- Draws the bottom of the board:
+--   before a game: the number of players and the automatic setup switches
+--   during a game: PRIVATE INCOME and NEW GAME
+--   after NEW GAME: the number of players, then YES / NO
+function showNewGameArea()
+  local asking = pendingPlayerCount ~= nil
+  local choosing = not asking and (choosingPlayers or not gameStarted)
+  local function show(name, visible, label, changes)
+    changes = changes or {}
+    changes.label = visible and label or ''
+    changes.width = visible and (changes.width or 1000) or 0
+    changes.height = visible and (changes.height or 400) or 0
+    editBankButton(name, changes)
+  end
+  local playing = gameStarted and not asking and not choosing
+  incomeConfirming = false
+  show('privateIncomeButton', playing, 'PRIVATE INCOME', {width = 3100, color = LIGHT_GREY, font_color = BLACK})
+  show('newGameButton', playing, 'NEW GAME', {width = 1600})
+
   for playerCount = 2, 5 do
-    if show then
-      editBankButton('buttonPressNewGame' .. playerCount, {width = 0, height = 0, label = ''})
-    else
-      editBankButton('buttonPressNewGame' .. playerCount, {width = 1000, height = 400, label = playerCount .. ' Players'})
-    end
+    local i = playerCount - 2
+    show('buttonPressNewGame' .. playerCount, choosing, playerCount .. ' Players', gameStarted
+      and {width = 920, position = {-1.14 + 0.57 * i, 0.1, 2.16}} or {position = {-0.93 + 0.62 * i, 0.1, 2.16}})
   end
-  local yesNo = {confirmNewGameYes = 'YES', confirmNewGameNo = 'NO'}
-  for name, label in pairs(yesNo) do
-    if show then
-      editBankButton(name, {width = 1000, height = 400, label = label})
-    else
-      editBankButton(name, {width = 0, height = 0, label = ''})
-    end
-  end
-  if show then
-    editBankButton('newGameLabel', {label = 'Start a new ' .. pendingPlayerCount .. ' players game? Money and log reset; the table stays', position = {0, 0.1, 1.88}})
+  show('confirmNewGameYes', asking, 'YES')
+  if asking then
+    show('confirmNewGameNo', true, 'NO', {position = {0.62, 0.1, 2.16}})
   else
-    pendingPlayerCount = nil
+    show('confirmNewGameNo', choosing and gameStarted, 'CANCEL', {width = 920, position = {1.14, 0.1, 2.16}})
   end
-  showAutoSetup()
-end
 
--- The automatic setup switch is only there before the game starts; the label
--- above the player count buttons makes room for it
-function showAutoSetup()
-  if gameStarted or pendingPlayerCount ~= nil then
-    editBankButton('autoSetupButton', {width = 0, height = 0, label = ''})
-    editBankButton('autoDraftButton', {width = 0, height = 0, label = ''})
-    if pendingPlayerCount == nil then
-      editBankButton('newGameLabel', {label = 'Start a New Game', position = {0, 0.1, 1.88}})
-    end
-    return
-  end
-  editBankButton('autoSetupButton', {width = 1000, height = 260, label = 'Auto setup: ' .. (autoSetup and 'ON' or 'OFF')})
-  -- Without the automatic setup there is no draft deck to draft from
-  if autoSetup then
-    editBankButton('autoDraftButton', {width = 1000, height = 260, label = 'Auto draft: ' .. (autoDraft and 'ON' or 'OFF')})
-    editBankButton('newGameLabel', {label = 'Number of players', position = {-0.62, 0.1, 1.88}})
+  -- The automatic setup switches are only there before the game starts.
+  -- Without the automatic setup there is no draft deck to draft from.
+  local setup = not gameStarted
+  show('autoSetupButton', setup, 'Auto setup: ' .. (autoSetup and 'ON' or 'OFF'), {height = 260})
+  show('autoDraftButton', setup and autoSetup, 'Auto draft: ' .. (autoDraft and 'ON' or 'OFF'), {height = 260})
+
+  local text, x = '', 0
+  if asking then
+    text = 'New ' .. pendingPlayerCount .. ' player game? Money and log reset, the table stays'
+  elseif gameStarted then
+    if choosing then text = 'New game: how many players?' end
+  elseif autoSetup then
+    text, x = 'Number of players', -0.62
   else
-    editBankButton('autoDraftButton', {width = 0, height = 0, label = ''})
-    editBankButton('newGameLabel', {label = 'Select the number of players', position = {-0.31, 0.1, 1.88}})
+    text, x = 'Select the number of players', -0.31
   end
+  editBankButton('newGameLabel', {label = text, position = {x, 0.1, 1.93}})
 end
 
 function toggleAutoDraft()
   if gameStarted or not autoSetup then return end
   autoDraft = not autoDraft
-  showAutoSetup()
+  showNewGameArea()
   broadcastToAll(autoDraft and 'Automatic draft ON: the private draft runs by itself after the setup'
     or 'Automatic draft OFF: draft the privates by hand', {1, 1, 1})
 end
@@ -2104,7 +2218,7 @@ end
 function toggleAutoSetup()
   if gameStarted then return end
   autoSetup = not autoSetup
-  showAutoSetup()
+  showNewGameArea()
   broadcastToAll(autoSetup and 'Automatic setup ON: the table will be set up for the number of players'
     or 'Automatic setup OFF: only the money will be set up', {1, 1, 1})
 end
@@ -2143,7 +2257,7 @@ function setupRemoved(parameters)
   for entity = FIRST_SEAT, LAST_COMPANY do
     if gameEntities[entity].name == parameters[1] then
       removedEntities[entity] = true
-      editBankButton('entityButton' .. entity)
+      editBankButton('entityButton' .. entity, {label = gameEntities[entity].name})
     end
   end
 end
@@ -2157,7 +2271,8 @@ function newGame(playerCount)
   gameStarted = true
   gamePlayers = playerCount
   showGameButtons()
-  showNewGameConfirmation(false)
+  pendingPlayerCount, choosingPlayers = nil, false
+  showNewGameArea()
   gameLog = {}
   insertToLog('Starting new ' .. playerCount .. ' players game')
   for entity = FIRST_SEAT, BANK do

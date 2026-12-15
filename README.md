@@ -51,7 +51,7 @@ O setup anda devagar, um passo a cada 2 segundos: as peças sobem, atravessam a 
 
 Quem quiser montar a mesa à mão ou com regras da casa desliga o botão "Auto setup" no The Bank antes de escolher o número de jogadores: aí só o dinheiro é preparado.
 
-Um New Game depois disso só zera o dinheiro e o log. Para mudar o número de jogadores, carregue o save de novo.
+Um NEW GAME (no rodapé do Bank) depois disso só zera o dinheiro e o log. Para mudar o número de jogadores, carregue o save de novo.
 
 ## Draft das privadas
 
@@ -106,6 +106,18 @@ O tabuleiro de cada assento mostra, acima das ações, a linha "Certificates 9/1
 - Cada preço novo vai para o log e para o chat ("NY share price $90 (was $80)") quando a ficha para numa coluna. As colunas por onde ela passa não contam. Enquanto a ficha está na mão de um jogador, o Bank guarda o preço anterior.
 - Duas fichas da mesma companhia na trilha: o Bank avisa uma vez e não lê preço até uma sair.
 - As posições da trilha foram medidas na imagem do mapa (constantes `TRACK_*` na seção 9d do Bank.lua). Os próximos itens (mover preços, ordem de operação, emitir e resgatar) usam `sharePrice` e `priceOrder`.
+
+## Pagamentos no The Bank
+
+1. Clique num assento ou numa companhia. Uma moldura dourada mostra quem está selecionado, e a seleção continua depois do pagamento. Cada botão mostra o dinheiro atual.
+2. Digite o valor. CLR limpa o valor; outro clique limpa a seleção.
+3. Clique no pagamento:
+   - PAY FULL, PAY HALF e WITHHOLD pagam os dividendos e já mostram o valor por ação e o novo preço. Passe o mouse para ver quanto cada um recebe. A corrida tem que ser múltipla de $10. Michigan Southern e Big 4 têm só SPLIT 50/50;
+   - PAYS THE BANK e GETS FROM BANK pagam ao banco ou recebem dele;
+   - PAYS ANOTHER paga a outro assento ou companhia: clique nele em seguida. CANCEL desiste.
+
+Um botão claro não pode ser usado agora; nos dividendos ele diz por quê, e nos outros um clique diz. Cada pagamento é uma linha no log; o chat diz quanto cada um recebeu.
+A seleção é uma só para todos os jogadores.
 
 ## Rodadas e movimento dos preços
 

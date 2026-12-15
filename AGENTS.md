@@ -145,7 +145,9 @@ and let JR test it live before the next.
     Contract owned by a corporation) and their markers at phase IV.
 11. Game end (10.1, 10.3): after the bank breaks, say when the game ends,
     add the $500s set aside, and show final scores.
-12. Undo the last Bank action.
+12. Undo the last Bank action (JR wants it right after item 16). One payment
+    is already one log line; undo must also take back the price move, the
+    `operated` mark and `incomePaid`.
 13. Done (v0.26): private markers follow their card. When a Boomtown,
     Steamboat or Meat Packing card stays on a seat board or charter (Bank
     `checkPrivateMarkers`), Global `movePrivateMarkers` puts its markers on
@@ -154,7 +156,7 @@ and let JR test it live before the next.
 14. Dropped (JR, 2026-12-15): charging for a private put on a seat. Every
     private is sold in the draft (3.2), and the automatic draft already
     charges; players never trade privates (11). A corporation buys one at an
-    agreed price (6.91), paid with the transfer buttons.
+    agreed price (6.91), paid with PAYS ANOTHER.
 15. Pay for share sales and purchases (JR's request; do it with or after
     item 8). The Bank sees shares move between zones and knows the price:
     a sale to the Stock Market pays the seller the price before any 5.22
@@ -164,6 +166,14 @@ and let JR test it live before the next.
     treasury (5.34, item 8). Warn when a buyer cannot pay. Players never
     trade with each other (11); the President swap moves no money. A share
     moved by mistake gets paid; moving it back is a new trade until item 12.
+16. Done (v0.26): new Bank board (JR's request). One selection drives every
+    payment (section 5): `selectEntity` puts a gold frame on a seat or company,
+    which stays selected; `updatePayments` redraws the buttons with the result
+    or the reason they are pale, each refresh, editing only what changed
+    (`setBankButton`). PAYS THE BANK, GETS FROM BANK and PAYS ANOTHER
+    (`pickingReceiver`) replace FROM / TO / TRANSFER. `showNewGameArea` draws
+    the bottom of the board. Positions checked live. Items 8 and 9 can add
+    buttons for the selected company.
 
 Not worth it: route revenue, tile placement checks, forced train purchases.
 
