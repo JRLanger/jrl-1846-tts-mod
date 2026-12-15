@@ -153,6 +153,7 @@ SCRIPTS = {
     '0b2ed0': 'Table.lua',
     'ac7918': 'Extend.lua',
     'dcbdb2': 'Extend.lua',
+    '054fbf': 'Map.lua',
 }
 SCRIPTS.update({guid: 'Company.lua' for guid in COMPANIES})
 SCRIPTS.update({guid: 'BoardCabinet.lua' for guid in CABINETS})

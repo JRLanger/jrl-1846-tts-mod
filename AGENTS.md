@@ -50,6 +50,17 @@ cp "Save Games/0.23 - Em desenvolvimento/TS_Save_4.json" ~/Library/Tabletop\ Sim
 ```
 
 (The output folder still says 0.23; ask JR before you create a new folder.)
+
+For a quick live test, also write the mid-game test save (5 players, Stock
+Round 2; see the docstring of `tools/test_save.py`) and tell JR to load
+"JRL 1846 v0.26 Test" instead of setting up and drafting again:
+
+```bash
+python3 Mod/tools/test_save.py "Save Games/0.23 - Em desenvolvimento/TS_Save_4.json" ~/Library/"Tabletop Simulator"/Saves/"JRL 1846 v0.26 Test.json" "JRL 1846 v0.26 Test"
+```
+
+If a script change moves a piece the scenario places (the track, the seat
+spots, the markers), update the constants at the top of `tools/test_save.py`.
 JR then loads "JRL 1846 v0.26" in TTS and tests. Tell him exactly what to check.
 
 Commit and push when a change works and the tests pass. The repo's git config
@@ -110,10 +121,18 @@ and let JR test it live before the next.
    (named "<corp> Token") on the track at the top of the map gives its price
    (`sharePrice`); `priceOrder` sorts by price, top first in a column. The
    `TRACK_*` positions come from the map image; each new price goes to the log and the chat.
-6. Automatic price moves (6.75 after payouts, 5.22 president sells, 5.52 end
-   of stock round). Max $550.
+6. Done (v0.26): rounds and automatic price moves. The NEXT ROUND button
+   under the round circles (Map.lua, position measured live; TTS mirrors
+   button x on the map) calls Bank `nextRoundPressed` (section 9e:
+   `currentRound` 1 SR, 2 OR 1, 3 OR 2; `roundSet`; saved). Section 9f moves
+   the price tokens: payouts (6.75; type 0 and WITHHOLD for a $0 run), end
+   of the Stock Round (5.52, in price order), entering below (4.33), $550
+   cap. Section 9g: a President's sale in a Stock Round moves one left (5.22),
+   once per turn: it ends when another seat's shares change, the seller
+   buys, the round ends, or after `SALE_TIMEOUT_TICKS` with nothing new.
 7. Operating order panel (4.2, 4.31): MS, Big 4, then corporations by price;
-   OR1 in reverse order; ties top to bottom in a column.
+   OR1 in reverse order; ties top to bottom in a column. Use `priceOrder`
+   and `currentRound`/`roundSet` (the first OR of the game is OR 1.1).
 8. Launch a corporation (5.34): par $40-150, 2x into the treasury, IC gets its
    par as a bonus (5.35). The home token is already placed (item 4).
 9. Issue / redeem buttons (6.31, 6.32), at one column left / right.
@@ -132,6 +151,15 @@ and let JR test it live before the next.
     private is sold in the draft (3.2), and the automatic draft already
     charges; players never trade privates (11). A corporation buys one at an
     agreed price (6.91), paid with the transfer buttons.
+15. Pay for share sales and purchases (JR's request; do it with or after
+    item 8). The Bank sees shares move between zones and knows the price:
+    a sale to the Stock Market pays the seller the price before any 5.22
+    drop (5.21); a share taken from the Stock Market charges the buyer for
+    the Bank (5.32); one taken from a charter pays that corporation (5.33);
+    a President certificate at launch costs twice the par into the
+    treasury (5.34, item 8). Warn when a buyer cannot pay. Players never
+    trade with each other (11); the President swap moves no money. A share
+    moved by mistake gets paid; moving it back is a new trade until item 12.
 
 Not worth it: route revenue, tile placement checks, forced train purchases.
 

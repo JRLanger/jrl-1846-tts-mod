@@ -12,7 +12,8 @@
 --   7. Dividends (7b independents, 7c private income)
 --   8. Game log
 --   9. Zones and share counting (9b holding and certificate limits,
---      9c presidents, 9d share prices)
+--      9c presidents, 9d share prices, 9e rounds, 9f price moves,
+--      9g President sales)
 --  10. New game
 --
 -- TODO Add scripted Train Limits
@@ -300,6 +301,8 @@ function onSave()
     phaseIII = phaseIII,
     incomePaid = incomePaid,
     gamePlayers = gamePlayers,
+    currentRound = currentRound,
+    roundSet = roundSet,
     gameStarted = gameStarted,
     autoSetup = autoSetup,
     autoDraft = autoDraft,
@@ -326,6 +329,8 @@ function onLoad(saved_data)
     phaseIII = loaded_data.phaseIII == true
     incomePaid = loaded_data.incomePaid == true
     gamePlayers = loaded_data.gamePlayers
+    currentRound = loaded_data.currentRound or 1
+    roundSet = loaded_data.roundSet or 1
     gameStarted = loaded_data.gameStarted ~= false  -- saves before v0.21 had a game going
     autoSetup = loaded_data.autoSetup ~= false
     autoDraft = loaded_data.autoDraft ~= false
@@ -344,6 +349,7 @@ function onLoad(saved_data)
     showNewGameConfirmation(false)
     updateTreasuryLabels()
     updateLog()
+    pushRoundButton()
   end, 1)
   Wait.time(refresh, REFRESH_INTERVAL, -1)
 end
@@ -357,6 +363,7 @@ function refresh()
     checkPrivateMarkers()
   end
   checkPrices()
+  checkPresidentSales()
   payoutTooltipUpdate()
   privateIncomeTooltipUpdate()
 end
@@ -396,7 +403,7 @@ end
 -- Adds a digit to the value
 function numberPressed(digit)
   local digits = string.match(buttonParameters.operationValueLabel.label, '%d+') or ''
-  if digits == '' and digit == '0' then return end -- no leading zeros
+  if digits == '0' then digits = '' end -- a lone 0 (a $0 run to withhold); no leading zeros
   if #digits >= MAX_DIGITS then return end
   setOperationValue(digits .. digit)
 end
@@ -630,8 +637,11 @@ function payDividends(kind, playerColor)
     warn('Select a company first', playerColor)
     return
   end
+  -- A corporation with no train runs $0 (its first OR): type 0 and WITHHOLD
+  local typed = tonumber(string.match(buttonParameters.operationValueLabel.label, '%d+'))
+  if runValue == nil and kind == 'withhold' and typed == 0 and isCompany(company) then runValue = 0 end
   if runValue == nil then
-    warn('Type the run value first', playerColor)
+    warn('Type the run value first (0 and WITHHOLD when it ran nothing)', playerColor)
     return
   end
   if isIndependent(company) then
@@ -648,6 +658,7 @@ function payDividends(kind, playerColor)
   incomePaid = false
   resetOperations()
   payoutTooltipUpdate()
+  payoutPriceMove(company, math.floor(perShare * 10 + 0.5))   -- a whole number, also in Lua 5.3+
 end
 
 -- An independent railroad splits its revenue 50/50, with no rounding,
@@ -1430,6 +1441,7 @@ TRACK_MARGIN = 0.3     -- a token may hang this far over the track's edge
 SAME_ROW = 0.3         -- tokens closer than this in z are piled up: the lower one came first
 
 sharePrices = {}       -- sharePrices[company] = {price, column, row} from the last refresh
+priceTokens = {}       -- priceTokens[company] = {column, x, y, z, object}: its token on the track
 local priceTracking = nil   -- {seen = {}, stable = {}, confirmed = {}} columns per company
 local priceDoubleWarned = {}
 
@@ -1459,7 +1471,7 @@ function readPriceTokens()
       local p = object.getPosition()
       local column = priceColumn(p)
       if column ~= nil then
-        table.insert(found, {company = company, column = column, x = p.x, y = p.y, z = p.z})
+        table.insert(found, {company = company, column = column, x = p.x, y = p.y, z = p.z, object = object})
       end
     end
   end
@@ -1469,6 +1481,7 @@ end
 -- Fills sharePrices from the tokens: returns the companies with more than one token
 function updateSharePrices(tokens)
   sharePrices = {}
+  priceTokens = {}
   local count, doubled = {}, {}
   for _, token in ipairs(tokens) do
     count[token.company] = (count[token.company] or 0) + 1
@@ -1488,6 +1501,7 @@ function updateSharePrices(tokens)
     end)
     for row, token in ipairs(list) do
       sharePrices[token.company] = {price = PRICE_TRACK[column], column = column, row = row}
+      priceTokens[token.company] = token
     end
   end
   table.sort(doubled)
@@ -1559,6 +1573,303 @@ function checkPrices()
     end
   end
   priceDoubleWarned = warned
+end
+
+----------------------------------------------------------------------------
+-- 9e. Rounds (rule 4): Stock Round, OR 1, OR 2, then the next set
+--
+-- The NEXT ROUND button under the round circles on the map (Map.lua) calls
+-- nextRoundPressed: a first click asks to confirm, a second ends the round.
+-- Ending a Stock Round adjusts the share prices (5.52). The Bank moves the
+-- Round marker (Global moveRoundMarker) and keeps the round in its save.
+----------------------------------------------------------------------------
+
+MAP = '054fbf'
+ROUND_CONFIRM_SECONDS = 4
+currentRound, roundSet = 1, 1   -- 1 Stock Round, 2 OR 1, 3 OR 2; roundSet counts the Stock Rounds
+roundConfirming = false
+
+-- 'Stock Round 2', 'OR 2.1', 'OR 2.2'
+function roundName(round, set)
+  round, set = round or currentRound, set or roundSet
+  if round == 1 then return 'Stock Round ' .. set end
+  return 'OR ' .. set .. '.' .. (round - 1)
+end
+
+function nextRoundName()
+  if currentRound == 3 then return roundName(1, roundSet + 1) end
+  return roundName(currentRound + 1, roundSet)
+end
+
+function roundButtonState()
+  if not gameStarted then
+    return {label = 'NEXT ROUND', tooltip = 'Start a game on the Bank first'}
+  end
+  local tooltip = 'Ends ' .. roundName() .. ' and starts ' .. nextRoundName()
+  if currentRound == 1 then
+    tooltip = tooltip .. '.\nShare prices move first (5.52): one column left with shares in the Stock Market, one right when players hold 100%'
+  end
+  if roundConfirming then
+    return {label = 'CLICK AGAIN TO CONFIRM', tooltip = tooltip, confirm = true}
+  end
+  return {label = 'END ' .. string.upper(roundName()), tooltip = tooltip}
+end
+
+function pushRoundButton()
+  local map = getObjectFromGUID(MAP)
+  if map ~= nil then map.call('setRoundButton', roundButtonState()) end
+end
+
+function nextRoundPressed(parameters)
+  local playerColor = parameters[1]
+  if not requireGame(playerColor) then return end
+  if draftRunning then
+    warn('Finish the private draft first', playerColor)
+    return
+  end
+  if not roundConfirming then
+    roundConfirming = true
+    pushRoundButton()
+    warn('Click again to end ' .. roundName(), playerColor)
+    Wait.time(function()
+      if roundConfirming then
+        roundConfirming = false
+        pushRoundButton()
+      end
+    end, ROUND_CONFIRM_SECONDS)
+    return
+  end
+  roundConfirming = false
+  advanceRound()
+end
+
+function advanceRound()
+  local ended = roundName()
+  if currentRound == 1 then
+    endOfStockRoundPrices()
+    currentRound = 2
+  elseif currentRound == 2 then
+    currentRound = 3
+  else
+    currentRound, roundSet = 1, roundSet + 1
+  end
+  if saleTracking ~= nil then saleTracking.sales = {} end
+  insertToLog(ended .. ' ends. ' .. roundName() .. ' begins')
+  local line = roundName() .. ' begins'
+  if currentRound > 1 then
+    incomePaid = false
+    if roundSet == 1 and currentRound == 2 then
+      line = line .. '. The first OR of the game runs in reverse price order'
+    end
+    if not phaseIII then line = line .. '. Pay the private income first (PRIVATE INCOME on the Bank)' end
+  end
+  broadcastToAll(line, {1, 1, 1})
+  Global.call('moveRoundMarker', {currentRound})
+  pushRoundButton()
+end
+
+----------------------------------------------------------------------------
+-- 9f. Price moves (rules 4.33, 5.22, 5.52, 6.75)
+--
+-- The Bank moves the corporation's token on the track; the reader (9d) then
+-- logs the new price. A token entering a column goes below the tokens
+-- already there (4.33). Prices stop at $550; at $0 the corporation closes.
+----------------------------------------------------------------------------
+
+-- Measured on the map image: the price numbers take the top 0.67 of the
+-- track, then rows of tokens (0.67 wide) one under the other
+ROW_TOP_Z, ROW_PITCH, ROW_LOWEST_Z = 18.45, 0.75, 15.2
+TOKEN_Y, PILE_STEP = 1.0, 0.15   -- drop height; a full column piles tokens up
+
+-- Columns to move for a payout (6.75): -1 to 3
+function priceStepsForPayout(payout, price)
+  if payout <= 0 or payout < price / 2 then return -1 end
+  if payout < price then return 0 end
+  if payout < 2 * price then return 1 end
+  if price < 165 or payout < 3 * price then return 2 end
+  return 3
+end
+
+local STEP_WORDS = {[-1] = 'one column left', [0] = 'price stays', [1] = 'one column right',
+  [2] = 'two columns right', [3] = 'three columns right'}
+
+function payoutReason(payout, price, steps)
+  if payout <= 0 then return 'no payout: one column left (6.75)' end
+  local compared = {[-1] = 'less than half', [0] = 'at least half', [1] = 'at least',
+    [2] = 'at least twice', [3] = 'at least three times'}
+  return 'paid $' .. payout .. ', ' .. compared[steps] .. ' its $' .. price .. ' price: ' .. STEP_WORDS[steps] .. ' (6.75)'
+end
+
+-- Where a token entering a column goes: below the lowest token there, or
+-- piled on it when the column is full. others: {y, z} of the tokens staying.
+function entrySpot(column, others)
+  local x = TRACK_X0 + (column - 0.5) * TRACK_PITCH
+  local lowest = nil
+  for _, spot in ipairs(others) do
+    if lowest == nil or spot.z < lowest.z then lowest = spot end
+  end
+  if lowest == nil then return {x = x, y = TOKEN_Y, z = ROW_TOP_Z} end
+  local z = lowest.z - ROW_PITCH
+  if z >= ROW_LOWEST_Z then return {x = x, y = TOKEN_Y, z = z} end
+  local top = TOKEN_Y
+  for _, spot in ipairs(others) do
+    if math.abs(spot.z - lowest.z) < SAME_ROW then top = math.max(top, spot.y + PILE_STEP) end
+  end
+  return {x = x, y = top, z = lowest.z}
+end
+
+-- Moves the price tokens. moves: {{company, steps, reason}, ...}, done in
+-- order, so a later token entering the same column goes below an earlier one.
+function shiftPrices(moves)
+  local spots = {}   -- spots[company] = {column, y, z}, as planned so far
+  for company, token in pairs(priceTokens) do
+    spots[company] = {column = token.column, y = token.y, z = token.z}
+  end
+  for _, move in ipairs(moves) do
+    local company, name = move.company, gameEntities[move.company].name
+    local token = priceTokens[company]
+    if token == nil then
+      warn(name .. ' has no token on the share price track: ' .. move.reason .. '. Move it by hand')
+    else
+      local from = spots[company].column
+      local to = math.max(1, math.min(#PRICE_TRACK, from + move.steps))
+      local reason = move.reason
+      if move.steps > 0 and to == from then reason = reason .. ', but it is already at $550' end
+      broadcastToAll(name .. ': ' .. reason, {1, 1, 1})
+      if to ~= from then
+        local others = {}
+        for other, spot in pairs(spots) do
+          if other ~= company and spot.column == to then table.insert(others, spot) end
+        end
+        local spot = entrySpot(to, others)
+        spots[company] = {column = to, y = spot.y, z = spot.z}
+        token.object.setPositionSmooth({spot.x, spot.y, spot.z}, false, false)
+        if to == 1 then
+          warn(name .. ' share price falls to $0: it closes (5.26, 8). Remove it from the game')
+        end
+      end
+    end
+  end
+end
+
+-- After a payout (6.75). payout: the dividends of all ten shares.
+function payoutPriceMove(company, payout)
+  local price = sharePrice(company)
+  if price == nil then
+    warn(gameEntities[company].name .. ' has no token on the share price track: move its price by hand (6.75)')
+    return
+  end
+  local steps = priceStepsForPayout(payout, price)
+  shiftPrices({{company = company, steps = steps, reason = payoutReason(payout, price, steps)}})
+end
+
+-- End of a Stock Round (5.52), in stock price order
+function endOfStockRoundPrices()
+  local moves = {}
+  for _, company in ipairs(priceOrder()) do
+    local inMarket = shareCounts[STOCK_MARKET] and shareCounts[STOCK_MARKET][company] or 0
+    local byPlayers = 0
+    for seat = FIRST_SEAT, LAST_SEAT do
+      byPlayers = byPlayers + (shareCounts[seat] and shareCounts[seat][company] or 0)
+    end
+    if inMarket > 0 then
+      table.insert(moves, {company = company, steps = -1, reason = 'shares in the Stock Market: one column left (5.52)'})
+    elseif byPlayers == 10 and sharePrice(company) < PRICE_TRACK[#PRICE_TRACK] then
+      table.insert(moves, {company = company, steps = 1, reason = '100% held by players: one column right (5.52)'})
+    end
+  end
+  shiftPrices(moves)
+end
+
+----------------------------------------------------------------------------
+-- 9g. President sales (rule 5.22)
+--
+-- In a Stock Round, when shares go from the President's seat to the Stock
+-- Market, the price moves one column left, once per sale. A sale lasts the
+-- seller's turn: more shares of that corporation are the same sale until
+-- another seat's shares change, the seller buys, the round ends, or
+-- SALE_TIMEOUT_TICKS pass with nothing new. The Bank compares each settled
+-- state with the last one where all ten shares were on the table (none in a
+-- hand), so a share carried slowly to the market still counts.
+----------------------------------------------------------------------------
+
+SALE_TIMEOUT_TICKS = 120   -- 60 seconds
+
+saleTracking = nil   -- {seen, stable, baseline, window} per company
+
+local function holdings(company)
+  local state = {seats = {}, total = 0, president = presidentSeat(company)}
+  for _, holder in ipairs(shareHolders()) do
+    local n = shareCounts[holder] and shareCounts[holder][company] or 0
+    state.total = state.total + n
+    if isSeat(holder) then state.seats[holder] = n end
+  end
+  state.market = shareCounts[STOCK_MARKET] and shareCounts[STOCK_MARKET][company] or 0
+  local key = {state.market, tostring(state.president)}
+  for seat = FIRST_SEAT, LAST_SEAT do table.insert(key, state.seats[seat] or 0) end
+  state.key = table.concat(key, ',')
+  return state
+end
+
+function checkPresidentSales()
+  if not gameStarted then
+    saleTracking = nil
+    return
+  end
+  local first = saleTracking == nil
+  saleTracking = saleTracking or {seen = {}, stable = {}, baseline = {}, sales = {}}
+  local t = saleTracking
+  for company = FIRST_COMPANY, LAST_COMPANY do
+    local now = holdings(company)
+    local sale = t.sales[company]
+    if sale ~= nil then
+      sale.ticks = sale.ticks - 1
+      if sale.ticks <= 0 then t.sales[company] = nil end
+    end
+    if first then
+      t.seen[company], t.stable[company] = now.key, OWNER_STABLE_TICKS
+      if now.total == 10 then t.baseline[company] = now end
+    else
+      if now.key == (t.seen[company] or '') then
+        t.stable[company] = t.stable[company] + 1
+      else
+        t.seen[company], t.stable[company] = now.key, 1
+      end
+      local base = t.baseline[company]
+      if t.stable[company] == OWNER_STABLE_TICKS and now.total == 10 then
+        -- Another seat's shares changed, or a seller bought: those sales are over
+        if base ~= nil then
+          for seat, n in pairs(now.seats) do
+            local before = base.seats[seat] or 0
+            if n ~= before then
+              for other, open in pairs(t.sales) do
+                if seat ~= open.seller or n > before then t.sales[other] = nil end
+              end
+            end
+          end
+        end
+        if base ~= nil and now.market > base.market and base.president ~= nil
+            and now.seats[base.president] < base.seats[base.president]
+            and currentRound == 1 and not draftRunning then
+          local sold = now.market - base.market
+          local shares = sold == 1 and '1 share' or (sold .. ' shares')
+          local seller = gameEntities[base.president].name
+          local name = gameEntities[company].name
+          local open = t.sales[company]
+          if open == nil or open.seller ~= base.president then
+            t.sales[company] = {seller = base.president, ticks = SALE_TIMEOUT_TICKS}
+            insertToLog(seller .. ' (President) sold ' .. shares .. ' of ' .. name)
+            shiftPrices({{company = company, steps = -1, reason = seller .. ', the President, sold ' .. shares .. ': one column left (5.22)'}})
+          else
+            open.ticks = SALE_TIMEOUT_TICKS
+            insertToLog(seller .. ' (President) sold ' .. shares .. ' more of ' .. name .. ' in the same sale')
+            broadcastToAll(name .. ': ' .. seller .. ' sold ' .. shares .. ' more in the same sale: the price moves only once (5.22)', {1, 1, 1})
+          end
+        end
+        t.baseline[company] = now
+      end
+    end
+  end
 end
 
 ----------------------------------------------------------------------------
@@ -1713,6 +2024,11 @@ function newGame(playerCount)
   resetIndependents()
   pushIndependentStatus()
   incomePaid = false
+  currentRound, roundSet = 1, 1
+  roundConfirming = false
+  saleTracking = nil
+  if not firstGame then Global.call('moveRoundMarker', {currentRound}) end
+  pushRoundButton()
   resetOperations()
   updateTreasuryLabels()
   -- The first game on this table also sets up the pieces (Global.lua)

@@ -28,6 +28,14 @@ O mod usa a 2ª edição (2021). O sorteio inclui Little Miami no grupo laranja 
 A arrumação da mesa fica em `layout.py`: cada grupo de peças tem uma posição exata (fichas nos círculos das cartas das companhias, trens nas caixas das fases do mapa, privadas na ordem do setup, tiles por cor). As medidas foram tiradas no TTS e nas imagens; os comentários do arquivo explicam cada uma.
 Para jogar, gere o `.json` direto na pasta de saves do TTS. No Mac ela é `~/Library/Tabletop Simulator/Saves`; no Windows, `Documents/My Games/Tabletop Simulator/Saves`.
 
+### Save de teste (meio de jogo)
+
+Para testar sem refazer o setup e o draft, `tools/test_save.py` pega o save que o build gerou e escreve outro já no meio de um jogo: 5 jogadores, começo da Stock Round 2 (depois da OR 1.2). PR, NY, B&O, C&O e GT foram lançadas, com fichas de preço na trilha ($112, $100, $80, $70, $70) e fichas de origem no mapa; ER e IC estão livres. Cada assento tem privadas (Ohio & Indiana está com a NY), Big 4 e Michigan Southern já receberam o caixa, as quatro primeiras companhias têm um trem 2 e há dinheiro em todos. Ao fim da Stock Round, B&O cai (ações na Stock Market) e C&O sobe (100% com jogadores); o presidente da PR tem ações para vender.
+
+```bash
+python3 Mod/tools/test_save.py "Save Games/0.23 - Em desenvolvimento/TS_Save_4.json" ~/Library/"Tabletop Simulator"/Saves/"JRL 1846 v0.26 Test.json" "JRL 1846 v0.26 Test"
+```
+
 ## Setup automático
 
 Na mesa ainda não iniciada, escolher o número de jogadores no The Bank faz o setup das regras (seções 2 e 3 do livro de regras da GMT, 2016) e, com 2 jogadores, da variante de Tom Lehmann:
@@ -98,6 +106,16 @@ O tabuleiro de cada assento mostra, acima das ações, a linha "Certificates 9/1
 - Cada preço novo vai para o log e para o chat ("NY share price $90 (was $80)") quando a ficha para numa coluna. As colunas por onde ela passa não contam. Enquanto a ficha está na mão de um jogador, o Bank guarda o preço anterior.
 - Duas fichas da mesma companhia na trilha: o Bank avisa uma vez e não lê preço até uma sair.
 - As posições da trilha foram medidas na imagem do mapa (constantes `TRACK_*` na seção 9d do Bank.lua). Os próximos itens (mover preços, ordem de operação, emitir e resgatar) usam `sharePrice` e `priceOrder`.
+
+## Rodadas e movimento dos preços
+
+- O botão sob os círculos de rodada, no mapa (Map.lua), mostra a rodada atual: "END STOCK ROUND 1", "END OR 1.1", "END OR 1.2". O primeiro clique pede confirmação (fica vermelho por 4 segundos); o segundo encerra a rodada. O Bank move o marcador de rodada, registra no log e guarda a rodada no save.
+- No começo de cada OR o Bank lembra de pagar a renda das privadas (até a fase III). A primeira OR do jogo avisa que vai em ordem inversa de preço.
+- O Bank move a ficha de preço na trilha:
+  - depois de um pagamento (6.75): sem pagamento ou menos da metade do preço, uma coluna para a esquerda; até o preço, fica; até o dobro, uma para a direita; o dobro ou mais, duas; a partir de $165, o triplo ou mais, três. Uma companhia que não rodou (a primeira OR) digita 0 e WITHHOLD;
+  - no fim da rodada de ações (5.52), na ordem dos preços: uma para a esquerda se tem ações na Stock Market, uma para a direita se os jogadores têm 100%;
+  - quando o presidente vende ações na rodada de ações (5.22): uma para a esquerda por venda. Uma venda dura a vez do jogador: outras ações da mesma companhia arrastadas depois, uma a uma, são a mesma venda até outro assento mudar de ações, o vendedor comprar, a rodada acabar ou passar um minuto sem nada novo. O chat e o log dizem quem vendeu e quantas ações.
+- Uma ficha que entra numa coluna fica abaixo das que já estão lá (4.33); com a coluna cheia, empilha. O preço para em $550; em $0 o Bank avisa que a companhia fecha (5.26). Cada movimento diz o motivo no chat.
 
 ## Versões
 

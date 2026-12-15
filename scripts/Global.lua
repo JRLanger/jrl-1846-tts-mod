@@ -347,6 +347,18 @@ function placeHomeToken(parameters)
   announce(parameters[1] .. ' launched: its home token goes on ' .. corporation.homeCity)
 end
 
+-- Round marker spots on the round circles, measured on the map image:
+-- Stock Round, OR 1, OR 2. The Bank calls moveRoundMarker({round}).
+ROUND_MARKER = 'b0820d'
+ROUND_SPOTS = {{-5.55, -5.75}, {-3.88, -4.78}, {-3.88, -6.72}}
+
+function moveRoundMarker(parameters)
+  local spot = ROUND_SPOTS[parameters[1]]
+  local marker = getObjectFromGUID(ROUND_MARKER)
+  if spot == nil or marker == nil then return end
+  marker.setPositionSmooth({spot[1], MAP_Y, spot[2]}, false, false)
+end
+
 -- x of a seat when playerCount seats share the table edge evenly
 function seatX(seat, playerCount)
   local pitch = TABLE_LENGTH / playerCount

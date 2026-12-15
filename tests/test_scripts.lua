@@ -144,6 +144,11 @@ local function setupTable(playerCount)
   place(t.market, '98515e', 40)
   t.zones[16] = newZone(world, 'dd4497')
 
+  t.map = loadScript('Map.lua', nil, world)
+  t.map.getScale = function() return vec(16.518, 1, 16.518) end
+  t.map.env.onLoad()
+  world.objects['054fbf'] = t.map
+
   t.bank, t.env = loadScript('Bank.lua', nil, world)
   world.objects['b539bd'] = t.bank
   t.env.onLoad('')
@@ -600,6 +605,7 @@ local function priceToken(t, name, price, dz, dy)
     (t.env.TRACK_Z_TOP + t.env.TRACK_Z_BOTTOM) / 2 + (dz or 0))}
   token.getName = function() return name .. ' Token' end
   token.getPosition = function() return token.position end
+  token.setPositionSmooth = function(p) token.position = vec(p[1], p[2], p[3]); token.moves = (token.moves or 0) + 1 end
   table.insert(t.world.allObjects, token)
   return token
 end
@@ -720,6 +726,288 @@ do -- prices: nothing logged before the game or during the draft
   moveToPrice(t2, pr, 90); tick(t2, 3)
   check(not logHas(t2, 'share price'), 'nothing logged during the draft')
   check(warnings(t2, 'share price') == 0 and warnings(t, 'share price') == 0, 'nothing in the chat either')
+end
+
+-- The share price under a token, from its x
+local function priceAt(t, token)
+  return t.env.PRICE_TRACK[t.env.priceColumn(token.position)]
+end
+local function roundCalls(t)
+  local list = {}
+  for _, call in ipairs(t.world.setupCalls) do
+    if call.name == 'moveRoundMarker' then table.insert(list, call.playerCount) end
+  end
+  return list
+end
+local function endRound(t) t.env.nextRoundPressed({'Red'}); t.env.nextRoundPressed({'Red'}) end
+
+do -- the NEXT ROUND button on the map
+  local t = setupTable(0)
+  local b = button(t.map, 'roundButton')
+  check(b.position[1] == -0.1373 and b.position[3] == 0.934, 'button under the round circles')
+  check(math.abs(b.scale[1] - 1 / 16.518) < 1e-9, 'button scaled down with the map')
+  check(b.label == 'NEXT ROUND', 'before a game: NEXT ROUND, got ' .. b.label)
+  t.env.nextRoundPressed({'Red'})
+  check(lastMessage(t):find('Select the number of players') ~= nil, 'needs a game first')
+  t.env.newGame(4)
+  check(b.label == 'END STOCK ROUND 1', 'a new game starts in Stock Round 1, got ' .. b.label)
+  t.map.env.roundButtonClick(nil, 'Blue')
+  check(b.label == 'CLICK AGAIN TO CONFIRM' and b.color[1] > 0.6 and b.color[2] == 0, 'the first click asks to confirm in red')
+  check(lastMessage(t):find('Click again to end Stock Round 1', 1, true) ~= nil, 'and says so to the player')
+  t.world.timers[#t.world.timers]()   -- the confirm time runs out
+  check(b.label == 'END STOCK ROUND 1', 'no second click: nothing changes')
+  check(t.env.currentRound == 1, 'still the Stock Round')
+  t.map.env.roundButtonClick(nil, 'Blue'); t.map.env.roundButtonClick(nil, 'Blue')
+  check(b.label == 'END OR 1.1', 'second click: OR 1.1, got ' .. b.label)
+  check(b.tooltip:find('starts OR 1.2', 1, true) ~= nil, 'tooltip says what comes next: ' .. b.tooltip)
+end
+
+do -- rounds: Stock Round, OR 1, OR 2, then the next set
+  local t = setupTable(4)
+  t.env.incomePaid = true
+  endRound(t)
+  check(t.env.currentRound == 2 and t.env.roundSet == 1, 'OR 1.1 after Stock Round 1')
+  check(t.env.gameLog[1]:find('Stock Round 1 ends. OR 1.1 begins', 1, true) ~= nil, 'logged: ' .. t.env.gameLog[1])
+  check(warnings(t, 'OR 1.1 begins. The first OR of the game runs in reverse price order. Pay the private income first') == 1, 'first OR: reverse order and income reminder')
+  check(t.env.incomePaid == false, 'a new OR may pay private income again')
+  endRound(t)
+  check(t.env.currentRound == 3 and warnings(t, 'OR 1.2 begins. Pay the private income first') == 1, 'OR 1.2: no reverse order')
+  endRound(t)
+  check(t.env.currentRound == 1 and t.env.roundSet == 2, 'Stock Round 2 after OR 1.2')
+  check(warnings(t, 'Stock Round 2 begins') == 1, 'announced')
+  endRound(t)
+  check(warnings(t, 'OR 2.1 begins. Pay') == 1 and warnings(t, 'OR 2.1 begins. The first OR') == 0, 'only the first OR of the game is reversed')
+  local marker = roundCalls(t)
+  check(table.concat(marker, ',') == '2,3,1,2', 'the Round marker follows: ' .. table.concat(marker, ','))
+  -- Saved and loaded
+  local saved = t.env.onSave()
+  local t2 = setupTable(0)
+  t2.env.onLoad(saved)
+  check(t2.env.currentRound == 2 and t2.env.roundSet == 2, 'the round survives a load')
+  check(button(t2.map, 'roundButton').label == 'END OR 2.1', 'and the button shows it')
+  -- Phase III: no private income reminder
+  t2.env.phaseIII = true
+  endRound(t2)
+  check(warnings(t2, 'OR 2.2 begins') == 1 and warnings(t2, 'OR 2.2 begins. Pay') == 0, 'no income reminder after phase III')
+  -- Not during the draft
+  local t3 = setupTable(4)
+  t3.env.setDraftRunning({true})
+  endRound(t3)
+  check(t3.env.currentRound == 1 and warnings(t3, 'Finish the private draft first') == 2, 'no round change during the draft')
+end
+
+do -- payout price moves (6.75)
+  local steps = setupTable(4).env.priceStepsForPayout
+  local cases = {{0, 100, -1}, {40, 100, -1}, {50, 100, 0}, {99, 100, 0}, {100, 100, 1}, {199, 100, 1},
+    {200, 100, 2}, {1000, 100, 2}, {330, 165, 2}, {494, 165, 2}, {495, 165, 3}, {1100, 550, 2}, {1650, 550, 3}}
+  for _, c in ipairs(cases) do
+    check(steps(c[1], c[2]) == c[3], 'payout $' .. c[1] .. ' at $' .. c[2] .. ' moves ' .. c[3] .. ', got ' .. steps(c[1], c[2]))
+  end
+
+  local t = setupTable(4)
+  sharesOnCharters(t)
+  local ny = priceToken(t, 'NY', 100)
+  tick(t)
+  local function pay(kind, digits)
+    t.env.resetOperations()
+    t.env.buttonPressPayoutCompany(); t.env.entityButtonPress11()
+    type(t, digits)
+    t.env[kind](nil, 'Red')
+    tick(t, 2)
+  end
+  pay('payFullDividends', '150')
+  check(priceAt(t, ny) == 112, 'full $150 at $100: one right, to $112, got ' .. tostring(priceAt(t, ny)))
+  check(warnings(t, 'NY: paid $150, at least its $100 price: one column right (6.75)') == 1, 'says why')
+  check(logHas(t, 'NY share price $112 (was $100)'), 'the reader logs the new price')
+  pay('payHalfDividends', '150')     -- $8 a share: $80, at least half of $112
+  check(priceAt(t, ny) == 112 and warnings(t, 'NY: paid $80, at least half its $112 price: price stays') == 1, 'half $150: stays')
+  pay('withholdDividends', '150')
+  check(priceAt(t, ny) == 100 and warnings(t, 'NY: no payout: one column left (6.75)') == 1, 'withhold: one left')
+  pay('payFullDividends', '300')
+  check(priceAt(t, ny) == 124, 'twice the price: two right, got ' .. tostring(priceAt(t, ny)))
+  -- No token on the track: a warning
+  pay('payFullDividends', '100')
+  ny.position.z = 5; tick(t, 2)
+  pay('payFullDividends', '100')
+  check(warnings(t, 'NY has no token on the share price track: move its price by hand (6.75)') == 1, 'no token: move by hand')
+  -- At $550 the price stops
+  local t2 = setupTable(4)
+  sharesOnCharters(t2)
+  local pr = priceToken(t2, 'PR', 510)
+  tick(t2)
+  t2.env.resetOperations(); t2.env.buttonPressPayoutCompany(); t2.env.entityButtonPress12()
+  type(t2, '2000'); t2.env.payFullDividends(nil, 'Red'); tick(t2, 2)
+  check(priceAt(t2, pr) == 550, 'three right from $510 stops at $550, got ' .. tostring(priceAt(t2, pr)))
+  t2.env.resetOperations(); t2.env.buttonPressPayoutCompany(); t2.env.entityButtonPress12()
+  type(t2, '2000'); t2.env.payFullDividends(nil, 'Red'); tick(t2, 2)
+  check(priceAt(t2, pr) == 550 and warnings(t2, 'but it is already at $550') == 1, 'at $550 it stays')
+  -- Down to $0: the corporation closes
+  local gt = priceToken(t2, 'GT', 10)
+  tick(t2)
+  t2.env.resetOperations(); t2.env.buttonPressPayoutCompany(); t2.env.entityButtonPress9()
+  type(t2, '0'); t2.env.withholdDividends(nil, 'Red'); tick(t2, 2)
+  check(priceAt(t2, gt) == 0 and warnings(t2, 'GT share price falls to $0: it closes') == 1, 'at $0 it closes')
+  check(warnings(t2, 'GT: no payout: one column left (6.75)') == 1, 'a $0 run withheld: no payout')
+  t2.env.resetOperations(); t2.env.buttonPressPayoutCompany(); t2.env.entityButtonPress12()
+  type(t2, '0'); t2.env.payFullDividends(nil, 'Red')
+  check(lastMessage(t2):find('Type the run value first (0 and WITHHOLD', 1, true) ~= nil, 'PAY FULL needs a run value')
+  t2.env.resetOperations(); type(t2, '05')
+  check(t2.env.getOperationValue() == 5, 'a 0 typed first is replaced by the next digit')
+end
+
+do -- a token entering a column goes below the tokens there (4.33), and piles up when full
+  local t = setupTable(4)
+  local env = t.env
+  local pr = priceToken(t, 'PR', 112)
+  pr.position.z = env.ROW_TOP_Z
+  local ny = priceToken(t, 'NY', 100)
+  tick(t)
+  env.shiftPrices({{company = 11, steps = 1, reason = 'test'}})
+  check(priceAt(t, ny) == 112, 'NY moves to $112')
+  check(math.abs(ny.position.z - (pr.position.z - env.ROW_PITCH)) < 1e-9, 'below PR')
+  tick(t, 2)
+  check(env.sharePrices[12].row == 1 and env.sharePrices[11].row == 2, 'PR still goes first')
+  -- Five rows fit; the sixth piles on the lowest
+  local names = {'B&O', 'C&O', 'ER', 'GT'}
+  local tokens = {}
+  for i, name in ipairs(names) do tokens[i] = priceToken(t, name, 30) end
+  for i = 1, 4 do tokens[i].position.x = -100 end   -- off the track for now
+  tick(t, 2)
+  for i, name in ipairs(names) do
+    tokens[i].position = vec(env.TRACK_X0 + 3.5 * env.TRACK_PITCH, 1, 10)   -- off the track, in column $30
+    tokens[i].position.z = env.TRACK_Z_BOTTOM + 0.1 + 0 * i
+  end
+  -- Simpler: place them in the $112 column one by one through shiftPrices
+  for i, name in ipairs(names) do
+    tokens[i].position = vec(env.TRACK_X0 + 9.5 * env.TRACK_PITCH, 1, env.ROW_TOP_Z)   -- $90 column
+    tokens[i].position.z = env.ROW_TOP_Z - (i - 1) * env.ROW_PITCH
+  end
+  tick(t, 2)
+  for i = 1, 4 do env.shiftPrices({{company = 5 + i, steps = 2, reason = 'test'}}); tick(t, 2) end
+  local zs = {}
+  for i = 1, 4 do zs[i] = tokens[i].position.z end
+  check(math.abs(zs[1] - (ny.position.z - env.ROW_PITCH)) < 1e-9 and math.abs(zs[2] - (zs[1] - env.ROW_PITCH)) < 1e-9
+    and math.abs(zs[3] - (zs[2] - env.ROW_PITCH)) < 1e-9, 'rows 3 to 5 one under the other')
+  check(math.abs(zs[4] - zs[3]) < 1e-9 and tokens[4].position.y > tokens[3].position.y, 'the sixth piles on the fifth')
+  tick(t, 2)
+  local order = {}
+  for _, company in ipairs(env.priceOrder()) do table.insert(order, env.gameEntities[company].name) end
+  check(table.concat(order, ' ') == 'PR NY B&O C&O ER GT', 'order in the column follows arrival: ' .. table.concat(order, ' '))
+end
+
+do -- end of a Stock Round (5.52), in stock price order
+  local t = setupTable(4)
+  sharesOnCharters(t)
+  local ny = priceToken(t, 'NY', 100)
+  local pr = priceToken(t, 'PR', 80)
+  local gt = priceToken(t, 'GT', 70)
+  local er = priceToken(t, 'ER', 550)
+  moveShares(t, 11, 1, 'NY President Share', 1)
+  moveShares(t, 11, 16, 'NY Share', 1)                  -- NY: a share in the Stock Market
+  moveShares(t, 12, 1, 'PR President Share', 1)
+  moveShares(t, 12, 2, 'PR Share', 8)                   -- PR: 100% held by players
+  moveShares(t, 9, 1, 'GT President Share', 1)          -- GT: shares in its treasury
+  moveShares(t, 8, 1, 'ER President Share', 1)
+  moveShares(t, 8, 2, 'ER Share', 8)                    -- ER: 100% but at $550
+  local co = priceToken(t, 'C&O', 60)
+  moveShares(t, 7, 1, 'C&O President Share', 1)
+  moveShares(t, 7, 3, 'C&O Share', 7)                   -- C&O: 90% held by players, 10% in its treasury
+  tick(t, 3)
+  endRound(t)
+  tick(t, 2)
+  check(priceAt(t, ny) == 90 and priceAt(t, pr) == 90, 'NY left to $90, PR right to $90')
+  check(pr.position.z < ny.position.z, 'NY went first (higher price), so PR enters below it')
+  check(priceAt(t, gt) == 70, 'GT stays')
+  check(priceAt(t, co) == 60, 'C&O with 90% held by players stays')
+  check(priceAt(t, er) == 550 and warnings(t, 'ER:') == 0, 'ER stays at $550 without a message')
+  check(warnings(t, 'NY: shares in the Stock Market: one column left (5.52)') == 1, 'says why NY moved')
+  check(warnings(t, 'PR: 100% held by players: one column right (5.52)') == 1, 'says why PR moved')
+  -- Ending an OR moves no price
+  local before = ny.moves
+  endRound(t); tick(t, 2)
+  check(ny.moves == before, 'ending an OR moves no price')
+end
+
+do -- President sales (5.22)
+  local t = setupTable(4)
+  sharesOnCharters(t)
+  local pr = priceToken(t, 'PR', 100)
+  moveShares(t, 12, 1, 'PR President Share', 1)
+  moveShares(t, 12, 1, 'PR Share', 4)        -- Seat 1: President, 60%
+  moveShares(t, 12, 2, 'PR Share', 2)        -- Seat 2: 20%; 2 shares left in the treasury
+  moveShares(t, 11, 3, 'NY Share', 1)        -- Seat 3 has a NY share
+  tick(t, 3)
+  moveShares(t, 1, 16, 'PR Share', 1)        -- the President sells one
+  tick(t, 3)
+  check(priceAt(t, pr) == 90, 'a President sale: one left, got ' .. tostring(priceAt(t, pr)))
+  check(warnings(t, 'PR: Seat 1, the President, sold 1 share: one column left (5.22)') == 1, 'says who sold how many and why')
+  check(logHas(t, 'Seat 1 (President) sold 1 share of PR'), 'the sale is logged')
+  tick(t, 40)                                -- 20 seconds to drag the next one
+  moveShares(t, 1, 16, 'PR Share', 1)        -- a second share, dragged on its own
+  tick(t, 3)
+  check(priceAt(t, pr) == 90, 'a share dragged later in the same turn moves nothing more')
+  check(warnings(t, 'PR: Seat 1 sold 1 share more in the same sale: the price moves only once (5.22)') == 1, 'says the price moves once')
+  check(logHas(t, 'Seat 1 (President) sold 1 share more of PR in the same sale'), 'and logs it')
+  -- The next player acts (here Seat 3 sells NY): the sale is over
+  moveShares(t, 3, 16, 'NY Share', 1)
+  tick(t, 3)
+  moveShares(t, 1, 16, 'PR Share', 1)        -- the President's next turn
+  tick(t, 3)
+  check(priceAt(t, pr) == 80, 'a sale after another player acted moves again, got ' .. tostring(priceAt(t, pr)))
+  moveShares(t, 2, 16, 'PR Share', 1)        -- another player sells PR: no move, and it ends the sale
+  tick(t, 3)
+  check(priceAt(t, pr) == 80, 'a sale by another player moves nothing')
+  -- Carried slowly: off the seat for a while, then into the Stock Market
+  removeCard(t.zones[1], 'PR Share')
+  tick(t, 4)
+  table.insert(t.zones[16].cards, card('PR Share'))
+  tick(t, 3)
+  check(priceAt(t, pr) == 70, 'a share carried slowly still counts, got ' .. tostring(priceAt(t, pr)))
+  -- The seller buys: the turn is over; then two shares at once: one move
+  moveShares(t, 12, 1, 'PR Share', 2)
+  tick(t, 3)
+  moveShares(t, 1, 16, 'PR Share', 2)
+  tick(t, 3)
+  check(priceAt(t, pr) == 60 and warnings(t, 'PR: Seat 1, the President, sold 2 shares: one column left') == 1, 'after buying, two shares at once: one column, got ' .. tostring(priceAt(t, pr)))
+  moveShares(t, 16, 1, 'PR Share', 1)        -- buys one back from the Stock Market
+  tick(t, 3)
+  moveShares(t, 1, 16, 'PR Share', 1)
+  tick(t, 3)
+  check(priceAt(t, pr) == 50, 'a new sale moves again, got ' .. tostring(priceAt(t, pr)))
+  check(warnings(t, 'the President, sold') == 5, 'five President sales')
+  -- Not in an OR (issuing shares goes to the Stock Market too)
+  endRound(t)
+  tick(t, 3)
+  local moves = pr.moves
+  moveShares(t, 1, 16, 'PR President Share', 1)   -- not legal, but no sale in an OR moves the price
+  tick(t, 3)
+  check(pr.moves == moves, 'no President sale move in an OR')
+end
+
+do -- a President sale ends after SALE_TIMEOUT_TICKS with nothing new
+  local t = setupTable(4)
+  sharesOnCharters(t)
+  local pr = priceToken(t, 'PR', 100)
+  moveShares(t, 12, 1, 'PR President Share', 1)
+  moveShares(t, 12, 1, 'PR Share', 4)
+  tick(t, 3)
+  moveShares(t, 1, 16, 'PR Share', 1); tick(t, 3)
+  tick(t, t.env.SALE_TIMEOUT_TICKS - 10)
+  moveShares(t, 1, 16, 'PR Share', 1); tick(t, 3)
+  check(priceAt(t, pr) == 90, 'within the timeout: the same sale')
+  tick(t, 20)                                 -- past the timeout from the first share, not the second
+  moveShares(t, 1, 16, 'PR Share', 1); tick(t, 3)
+  check(priceAt(t, pr) == 90, 'each share restarts the timeout')
+  tick(t, t.env.SALE_TIMEOUT_TICKS)
+  moveShares(t, 1, 16, 'PR Share', 1); tick(t, 3)
+  check(priceAt(t, pr) == 80, 'after the timeout: a new sale, got ' .. tostring(priceAt(t, pr)))
+  -- A new Stock Round: a new sale, even right away
+  moveShares(t, 16, 1, 'PR Share', 1); tick(t, 3)   -- (buys one back to have one to sell)
+  t.env.saleTracking.sales[12] = {seller = 1, ticks = t.env.SALE_TIMEOUT_TICKS}
+  endRound(t); endRound(t); endRound(t)
+  moveShares(t, 1, 16, 'PR Share', 1); tick(t, 3)
+  -- $80, one left at the end of Stock Round 1 (shares in the market), one left for the sale
+  check(priceAt(t, pr) == 60, 'the first sale of a new Stock Round moves, got ' .. tostring(priceAt(t, pr)))
 end
 
 do -- limits: no warning after a load, during the draft, or before the game
@@ -1084,7 +1372,11 @@ do -- the first new game sets up the table through Global; later ones do not
   check(button(t2.bank, 'entityButton7').width == 0 and button(t2.bank, 'entityButton5').width == 0, 'removed seat and corporation stay disabled after load')
   check(button(t2.bank, 'entityButton8').width == 920, 'other corporations enabled after load')
   t.env.askNewGame(4); t.env.confirmNewGame()
-  check(#t.world.setupCalls == 1, 'a later new game does not set up the table again')
+  local setups = 0
+  for _, call in ipairs(t.world.setupCalls) do if call.name == 'setupTable' then setups = setups + 1 end end
+  check(setups == 1, 'a later new game does not set up the table again')
+  check(t.world.setupCalls[#t.world.setupCalls].name == 'moveRoundMarker' and t.world.setupCalls[#t.world.setupCalls].playerCount == 1,
+    'a later new game puts the Round marker back on the Stock Round')
   check(button(t.bank, 'entityButton7').width == 0, 'removed corporation stays disabled after a later new game')
   check(treasury(t, 15) == 7500 - 1600, 'later new game still resets the money')
 end
@@ -1950,6 +2242,19 @@ do -- placeHomeToken: the first token goes on the home city, once
   check(token.movedAt == moved, 'a token already on the map stays')
   env.placeHomeToken({'Nothing'})
   check(true, 'unknown corporation ignored')
+end
+
+do -- moveRoundMarker: the Round marker goes to the round's circle
+  local world, env = setupWorld()
+  local marker = addPiece(world, env.ROUND_MARKER, -5.62, -5.74)
+  for round, spot in ipairs(env.ROUND_SPOTS) do
+    env.moveRoundMarker({round})
+    check(math.abs(marker.position.x - spot[1]) < 0.01 and math.abs(marker.position.z - spot[2]) < 0.01, 'marker on circle ' .. round)
+  end
+  -- The Stock Round spot is the one the layout uses
+  check(math.abs(env.ROUND_SPOTS[1][1] - (-5.62)) < 0.1 and math.abs(env.ROUND_SPOTS[1][2] - (-5.74)) < 0.1, 'Stock Round circle matches layout.py')
+  env.moveRoundMarker({9})
+  check(true, 'an unknown round is ignored')
 end
 
 do -- setup with the automatic draft off: no draft, the log says how to draft by hand
