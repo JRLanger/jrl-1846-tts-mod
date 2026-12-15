@@ -228,6 +228,20 @@ addButton('paysBankButton', {label = '[b]PAYS[/b]\nTHE BANK', click_function = '
 addButton('getsButton', {label = '[b]GETS[/b]\nFROM BANK', click_function = 'getsFromBank', position = {0.45, 0.1, 0.1475}, width = 1030, height = 930, font_size = 180})
 addButton('paysAnotherButton', {label = '[b]PAYS[/b]\nANOTHER', click_function = 'paysAnother', position = {1.09, 0.1, 0.1475}, width = 1030, height = 930, font_size = 180})
 
+-- The prices of a corporation being launched (section 9c), in the place of its payments
+LAUNCH_PRICES = {40, 50, 60, 70, 80, 90, 100, 112, 124, 137, 150}
+addPanel('launchTitle', {0.45, 0.1, -0.85}, 0, 0, CREAM)
+buttonParameters.launchTitle.font_size = 165
+for i = 1, #LAUNCH_PRICES + 1 do
+  local column, row = (i - 1) % 3, math.floor((i - 1) / 3)
+  local name = i <= #LAUNCH_PRICES and 'launchButton' .. LAUNCH_PRICES[i] or 'launchByHandButton'
+  addButton(name, {click_function = i <= #LAUNCH_PRICES and 'launchAt' .. LAUNCH_PRICES[i] or 'launchByHand',
+    position = {-0.19 + 0.64 * column, 0.1, -0.565 + 0.285 * row}, font_size = 160})
+  if i <= #LAUNCH_PRICES then
+    _G['launchAt' .. LAUNCH_PRICES[i]] = function(obj, playerColor) launchPressed(LAUNCH_PRICES[i], playerColor) end
+  end
+end
+
 -- Game log
 addButton('logTitle', {label = '[b]LOG[/b]', position = {-1.28, 0.1, 0.6}, font_size = 170})
 addButton('nextLogPageButton', {label = '>', click_function = 'nextLogPage', position = {1.3, 0.1, 0.6}, font_size = 200, color = {1, 1, 1, 0}})
@@ -353,6 +367,7 @@ function onSave()
     roundSet = roundSet,
     operated = operated,
     undoHistory = undoHistory,
+    launched = launchedList(),
     gameStarted = gameStarted,
     autoSetup = autoSetup,
     autoDraft = autoDraft,
@@ -383,6 +398,8 @@ function onLoad(saved_data)
     roundSet = loaded_data.roundSet or 1
     operated = loaded_data.operated or {}
     undoHistory = loaded_data.undoHistory or {}
+    launched, launchedUnknown = {}, loaded_data.launched == nil
+    for _, company in ipairs(loaded_data.launched or {}) do launched[company] = true end
     gameStarted = loaded_data.gameStarted ~= false  -- saves before v0.21 had a game going
     autoSetup = loaded_data.autoSetup ~= false
     autoDraft = loaded_data.autoDraft ~= false
@@ -578,7 +595,7 @@ end
 
 -- The three dividend buttons for the selected company
 local function updateDividendButtons()
-  if isSeat(selected) then
+  if isSeat(selected) or launchingSeat(selected) ~= nil then
     for _, name in ipairs({'payFullButton', 'payHalfButton', 'WithholdButton'}) do setBankButton(name, HIDDEN) end
   elseif isIndependent(selected) then
     -- Always split 50/50 with the owner (6.72): one button
@@ -615,6 +632,29 @@ local function updateDividendButtons()
   end
 end
 
+-- The price grid, while the selected corporation waits for its launch price
+local function updateLaunchButtons(seat)
+  if seat == nil then
+    setBankButton('launchTitle', HIDDEN)
+    for _, price in ipairs(LAUNCH_PRICES) do setBankButton('launchButton' .. price, HIDDEN) end
+    setBankButton('launchByHandButton', HIDDEN)
+    return
+  end
+  local name, payer = gameEntities[selected].name, gameEntities[seat].name
+  setBankButton('launchTitle', {width = PAYMENT_WIDTH, height = PAYMENT_HEIGHT, label = '[b]LAUNCH ' .. name .. '[/b]\n' .. payer .. ' pays twice the share price'})
+  for _, price in ipairs(LAUNCH_PRICES) do
+    local possible = gameEntities[seat].treasury >= 2 * price
+    setBankButton('launchButton' .. price, {
+      label = '[b]$' .. price .. '[/b]\npays $' .. 2 * price, width = 1030, height = PAYMENT_HEIGHT,
+      color = possible and TAN or PALE, font_color = possible and INK or PALE_TEXT,
+      tooltip = payer .. ' pays $' .. 2 * price .. ' into the ' .. name .. ' treasury (5.34)' ..
+        (name == 'IC' and '.\nThe bank adds a $' .. price .. ' bonus (5.35)' or ''),
+    })
+  end
+  setBankButton('launchByHandButton', {label = 'BY HAND', width = 1030, height = PAYMENT_HEIGHT,
+    tooltip = 'You move the money and the price token yourselves'})
+end
+
 -- Shares of a company on a board, from the last refresh
 function countShown(holder, company)
   return shareCounts[holder] and shareCounts[holder][company] or 0
@@ -625,11 +665,13 @@ end
 function updatePayments()
   local amount = getOperationValue()
   local text, band, bandText = 'Click a seat or a company', PALE, PALE_TEXT
+  local launchSeat = launchingSeat(selected)
   if selected ~= nil then
     local data = gameEntities[selected]
     text = '[b]' .. data.name .. '[/b]   ' .. money(data.treasury)
     band, bandText = buttonParameters['entityButton' .. selected].color, buttonParameters['entityButton' .. selected].font_color
     if sharePrice(selected) ~= nil then text = text .. '   share price $' .. sharePrice(selected) end
+    if launchSeat ~= nil then text = '[b]' .. data.name .. '[/b]   choose its share price' end
     if pickingReceiver then
       text, band, bandText = '[b]' .. data.name .. '[/b] pays ' .. money(amount or 0) .. ' to: click who receives', GOLD, INK
     end
@@ -643,16 +685,25 @@ function updatePayments()
   end
   setBankButton('selectedLabel', {label = text, color = band, hover_color = band, press_color = band, font_color = bandText})
   updateDividendButtons()
+  updateLaunchButtons(launchSeat)
   local ready = selected ~= nil and amount ~= nil
   local canPay = ready and gameEntities[selected].treasury >= amount
   local function look(possible)
-    return {color = possible and TAN or PALE, font_color = possible and INK or PALE_TEXT}
+    return {color = possible and TAN or PALE, font_color = possible and INK or PALE_TEXT,
+      width = launchSeat == nil and 1030 or 0, height = launchSeat == nil and 930 or 0}
   end
   setBankButton('paysBankButton', look(canPay))
   setBankButton('getsButton', look(ready))
   local another = look(canPay)
-  another.label = '[b]PAYS[/b]\nANOTHER'
-  if pickingReceiver then another = {label = '[b]CANCEL[/b]', color = GOLD, font_color = INK} end
+  local words = {paysBankButton = '[b]PAYS[/b]\nTHE BANK', getsButton = '[b]GETS[/b]\nFROM BANK', paysAnotherButton = '[b]PAYS[/b]\nANOTHER'}
+  another.label = words.paysAnotherButton
+  if pickingReceiver then another.label, another.color, another.font_color = '[b]CANCEL[/b]', GOLD, INK end
+  if launchSeat ~= nil then
+    for name in pairs(words) do words[name] = '' end
+    another.label = ''
+  end
+  setBankButton('paysBankButton', {label = words.paysBankButton})
+  setBankButton('getsButton', {label = words.getsButton})
   setBankButton('paysAnotherButton', another)
 end
 
@@ -871,6 +922,11 @@ function undoLast(last)
     if saleTracking ~= nil then saleTracking.sales[last.sale] = nil end
     broadcastToAll('The shares stay where they are: move them back by hand', {1, 1, 1})
   end
+  if last.launch ~= nil then
+    -- Back to choosing the price
+    launched[last.launch] = nil
+    selected = last.launch
+  end
   if last.round ~= nil then
     currentRound, roundSet, operated = last.round.current, last.round.set, last.round.operated
     orderAnnounceTicks = nil
@@ -894,11 +950,33 @@ function undoPrices(prices)
     local list = tokens[price.company] or {}
     local token = list[1]
     -- The Bank's own move may still be under way
-    if #list == 1 and (token.column == price.to or token.object.isSmoothMoving()) then
+    if price.placed then
+      returnPriceToken(price.company, list)
+    elseif #list == 1 and (token.column == price.to or token.object.isSmoothMoving()) then
       token.object.setPositionSmooth({price.x, price.y + UNDO_DROP, price.z}, false, false)
     else
       warn('The ' .. gameEntities[price.company].name .. ' price token was moved: put it back on $' .. PRICE_TRACK[price.from] .. ' by hand')
     end
+  end
+end
+
+-- Puts the price token of an undone launch back on its supply above the track
+function returnPriceToken(company, list)
+  local token = #list == 1 and list[1].object or nil
+  local supply, loose = nil, nil
+  for _, object in ipairs(getAllObjects()) do
+    if object.getName() == gameEntities[company].name .. ' Token' then
+      if onTokenSupply(object.getPosition()) and object ~= token then supply = object end
+      if object.isSmoothMoving() then loose = object end
+    end
+  end
+  token = token or loose      -- it may still be on its way to the track
+  if token == nil then
+    warn('Take the ' .. gameEntities[company].name .. ' token off the share price track by hand')
+  elseif supply ~= nil then
+    supply.putObject(token)
+  else
+    token.setPositionSmooth({TRACK_X0 + TRACK_PITCH * #PRICE_TRACK / 2, TOKEN_Y, TOKEN_SUPPLY_Z}, false, false)
   end
 end
 
@@ -1659,16 +1737,22 @@ function checkLimits(lists)
 end
 
 ----------------------------------------------------------------------------
--- 9c. Presidents (rules 5.24, 5.34, 5.37)
+-- 9c. Presidents and launches (rules 5.24, 5.34, 5.35, 5.37)
 --
 -- When a corporation's President certificate first stays on a seat board,
 -- the corporation is launched: Global.lua puts its home token on the map
--- (unless it is already there). When a player holds more of a corporation
+-- (unless it is already there), and the Bank selects the corporation and
+-- shows the launch prices until one is picked. The player pays twice the
+-- price into its treasury (the bank adds a bonus for the IC), and a token
+-- from the supply above the track goes on that price. A certificate back on
+-- its charter makes the corporation available again. When a player holds more of a corporation
 -- than its President, the Bank warns that the President certificate changes
 -- hands. It never moves the certificates itself.
 ----------------------------------------------------------------------------
 
 local presidentTracking = nil   -- {seen = {}, stable = {}, confirmed = {}} per company
+launched = {}             -- launched[company] = true once its price is picked; saved
+launchedUnknown = false   -- loaded a save from before launches: every President counts as launched
 local presidentWarned = {}      -- presidentWarned[company] = the seat warned about, while it lasts
 
 -- The seat holding the President certificate of a company, from the last refresh, or nil
@@ -1695,6 +1779,56 @@ function presidencyChallenger(company, president)
   return best
 end
 
+-- The seat that launches this corporation and has not picked its price, or nil
+function launchingSeat(company)
+  if not isCompany(company) or not gameStarted or draftRunning then return nil end
+  if launched[company] or presidentTracking == nil then return nil end
+  return presidentTracking.confirmed[company]
+end
+
+function launchedList()
+  local list = {}
+  for company = FIRST_COMPANY, LAST_COMPANY do
+    if launched[company] then table.insert(list, company) end
+  end
+  return list
+end
+
+-- A price was clicked: pays for the selected corporation and places its token
+function launchPressed(price, playerColor)
+  local company, seat = selected, launchingSeat(selected)
+  if seat == nil then return end
+  local name = gameEntities[company].name
+  startAction()
+  if not transferFunds(2 * price, company, seat, playerColor, true) then
+    cancelAction()
+    return
+  end
+  undoAction.launch = company
+  launched[company] = true
+  local text = gameEntities[seat].name .. ' launched ' .. name .. ' at $' .. price .. ': $' .. 2 * price .. ' to its treasury'
+  if name == 'IC' then
+    transferFunds(price, company, BANK, nil, true)
+    text = text .. ', and a $' .. price .. ' bonus from the bank'
+  end
+  insertToLog(text)
+  broadcastToAll(text, {1, 1, 1})
+  placePriceToken(company, price)
+  finishAction(gameEntities[seat].name .. ' launched ' .. name .. ' at $' .. price, name .. ' launch at $' .. price)
+  updatePayments()
+end
+
+function launchByHand(obj, playerColor)
+  local seat = launchingSeat(selected)
+  if seat == nil then return end
+  launched[selected] = true
+  local name = gameEntities[selected].name
+  insertToLog(gameEntities[seat].name .. ' launched ' .. name .. ' by hand')
+  broadcastToAll(name .. ' is launched by hand: pay twice its share price into its treasury' ..
+    (name == 'IC' and ', plus the price from the bank' or '') .. ', and put its token on the track', {1, 1, 1})
+  updatePayments()
+end
+
 function checkPresidents()
   if not gameStarted then
     presidentTracking = nil
@@ -1708,6 +1842,7 @@ function checkPresidents()
     local name = gameEntities[company].name
     if first then
       t.seen[company], t.stable[company], t.confirmed[company] = president, OWNER_STABLE_TICKS, president
+      if launchedUnknown and president ~= nil then launched[company] = true end
     else
       if president == t.seen[company] then
         t.stable[company] = t.stable[company] + 1
@@ -1720,7 +1855,18 @@ function checkPresidents()
         -- First President on a seat: the corporation is launched (5.34)
         if president ~= nil and before == nil and not draftRunning then
           Global.call('placeHomeToken', {name})
+          if launchingSeat(company) ~= nil then
+            selected, pickingReceiver = company, false
+            operationValueClear()
+            broadcastToAll(gameEntities[president].name .. ' launches ' .. name .. ': choose its share price on the Bank', {1, 1, 1})
+          end
         end
+      end
+      -- Back on its charter: available again
+      local onCharter = zoneCardNames[company] ~= nil and zoneCardNames[company][name .. ' President Share']
+      if launched[company] and onCharter and president == nil and t.confirmed[company] == nil then
+        launched[company] = nil
+        if not draftRunning then warn('The ' .. name .. ' President certificate is back on its charter. UNDO gives back the money of a launch') end
       end
     end
 
@@ -1735,6 +1881,7 @@ function checkPresidents()
     end
     presidentWarned[company] = challenger
   end
+  if first then launchedUnknown = false end
 end
 
 ----------------------------------------------------------------------------
@@ -2045,6 +2192,48 @@ function entrySpot(column, others)
     if math.abs(spot.z - lowest.z) < SAME_ROW then top = math.max(top, spot.y + PILE_STEP) end
   end
   return {x = x, y = top, z = lowest.z}
+end
+
+TOKEN_SUPPLY_Z = 23.56   -- the stacks of price tokens above the track (layout.py)
+
+function onTokenSupply(position)
+  return math.abs(position.z - TOKEN_SUPPLY_Z) < 1 and position.x > TRACK_X0 and position.x < TRACK_X0 + TRACK_PITCH * #PRICE_TRACK
+end
+
+-- Puts the token of a launched corporation on its price, below the tokens
+-- there (4.33): the one already on the track, or one from the supply
+function placePriceToken(company, price)
+  local name = gameEntities[company].name
+  local to, mine, others = nil, {}, {}
+  for column, value in ipairs(PRICE_TRACK) do if value == price then to = column end end
+  for _, token in ipairs((readPriceTokens())) do
+    if token.company == company then
+      table.insert(mine, token)
+    elseif token.column == to then
+      table.insert(others, token)
+    end
+  end
+  local spot = entrySpot(to, others)
+  if #mine == 1 then
+    if mine[1].column == to then return end
+    recordPrice(company, mine[1], to)
+    mine[1].object.setPositionSmooth({spot.x, spot.y, spot.z}, false, false)
+    return
+  end
+  local supply = nil
+  for _, object in ipairs(getAllObjects()) do
+    if object.getName() == name .. ' Token' and object.held_by_color == nil and onTokenSupply(object.getPosition()) then supply = object end
+  end
+  if #mine > 1 or supply == nil then
+    warn('Put one ' .. name .. ' token on $' .. price .. ' by hand')
+    return
+  end
+  if supply.getQuantity() > 1 then
+    supply.takeObject({position = {spot.x, spot.y, spot.z}, rotation = {0, 180, 0}, smooth = true})
+  else
+    supply.setPositionSmooth({spot.x, spot.y, spot.z}, false, false)
+  end
+  table.insert(undoAction.prices, {company = company, placed = true, to = to})
 end
 
 -- Moves the price tokens. moves: {{company, steps, reason}, ...}, done in
@@ -2510,6 +2699,11 @@ function newGame(playerCount)
   operated = {}
   orderAnnounceTicks = nil
   saleTracking = nil
+  -- Certificates still on the seats from the game before: not a launch
+  launched, launchedUnknown = {}, false
+  for company = FIRST_COMPANY, LAST_COMPANY do
+    if presidentSeat(company) ~= nil then launched[company] = true end
+  end
   clearUndo()
   if not firstGame then Global.call('moveRoundMarker', {currentRound}) end
   pushRoundButton()

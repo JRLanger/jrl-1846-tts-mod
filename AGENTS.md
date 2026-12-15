@@ -137,8 +137,13 @@ and let JR test it live before the next.
    a click on its row marks or unmarks it. Map.lua draws the rows right of the
    round circles (position checked live). The order of a new OR is announced
    once the price tokens settle (`pricesSettled`).
-8. Launch a corporation (5.34): par $40-150, 2x into the treasury, IC gets its
-   par as a bonus (5.35). The home token is already placed (item 4).
+8. Done (v0.26): launch (5.34, 5.35), Bank section 9c. When a President
+   certificate first stays on a seat, the Bank selects the corporation and
+   shows `LAUNCH_PRICES` in the place of its payments until one is clicked
+   (`launchingSeat`, `launchPressed`). The seat pays twice the price, the IC
+   gets its bonus, and `placePriceToken` takes a token from the supply above
+   the track. `launched` (saved) holds those done; a certificate back on its
+   charter clears it. BY HAND moves nothing. It is one undo step.
 9. Issue / redeem buttons (6.31, 6.32), at one column left / right.
 10. Phase changes (6.82, 9): detect the first train of a new phase leaving the
     board, announce its effects, remove the privates at phase III (not a Mail

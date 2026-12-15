@@ -197,7 +197,7 @@ do -- buttons are created in index order, so editButton hits the right button
   for i, button in ipairs(t.bank.buttons) do
     check(button.index == button.createdAs, 'bank button ' .. tostring(button.label) .. ' created at ' .. button.createdAs .. ' but index ' .. button.index)
   end
-  check(#t.bank.buttons == 58, 'bank has 58 buttons, got ' .. #t.bank.buttons)
+  check(#t.bank.buttons == 71, 'bank has 71 buttons, got ' .. #t.bank.buttons)
 end
 
 do -- a new table (no saved Bank state) waits for the number of players
@@ -398,6 +398,7 @@ end
 do -- payouts: select, type, pay; the buttons show the result
   local t = setupTable()
   table.insert(t.zones[1].cards, card('NY President Share'))      -- seat 1: 2 NY
+  t.env.launched[11] = true
   table.insert(t.zones[2].cards, card('NY Share'))                -- seat 2: 1 NY
   table.insert(t.zones[11].cards, deck({'NY Share', 'NY Share'})) -- NY owns 2
   t.world.timers[1]()
@@ -488,6 +489,10 @@ do -- the Bank's layout: nothing to click overlaps or hangs off the board, in an
   t.env.entityButtonPress13(); layout('an independent')
   t.env.entityButtonPress12(); layout('a corporation')
   check(button(t.bank, 'selectedLabel').color == t.env.gameEntities[12].color, 'the band takes the company colors')
+  t.zones[2].cards = {card('PR President Share')}
+  t.world.timers[1](); t.world.timers[1](); t.world.timers[1]()
+  check(t.env.launchingSeat(12) == 2, 'PR waits for its price')
+  layout('launching')
   t.env.buttonPressNewGame(); layout('choosing players')
   t.env.buttonPressNewGame3(); layout('confirming')
 end
@@ -2853,6 +2858,156 @@ do -- undo the private income and an independent's run; what clears the list
   transfer(t, 1, 15, '10')
   t.env.startPhaseIII({'Red'})
   check(#t.env.undoHistory == 0, 'phase III clears the list')
+end
+
+-- The supply stacks of price tokens above the track
+local function tokenSupply(t, name, count)
+  local stack = {count = count, position = vec(0, 1, t.env.TOKEN_SUPPLY_Z)}
+  stack.getName = function() return name .. ' Token' end
+  stack.getPosition = function() return stack.position end
+  stack.setPositionSmooth = function(p) stack.position = vec(p[1], p[2], p[3]) end
+  stack.isSmoothMoving = function() return false end
+  stack.getQuantity = function() return stack.count > 1 and stack.count or -1 end
+  stack.takeObject = function(p)
+    assert(stack.count > 1, 'a single token is not a stack')
+    stack.count = stack.count - 1
+    local token = {position = vec(p.position[1], p.position[2], p.position[3])}
+    token.getName, token.getPosition = stack.getName, function() return token.position end
+    token.isSmoothMoving = function() return token.moving == true end
+    token.setPositionSmooth = function(q) token.position = vec(q[1], q[2], q[3]) end
+    token.getQuantity = function() return -1 end
+    table.insert(t.world.allObjects, token)
+    stack.last = token
+    return token
+  end
+  stack.putObject = function(token)
+    stack.count = stack.count + 1
+    for i, o in ipairs(t.world.allObjects) do if o == token then table.remove(t.world.allObjects, i) break end end
+  end
+  table.insert(t.world.allObjects, stack)
+  return stack
+end
+
+do -- launch (5.34): the certificate on a seat asks for the price; one click pays
+  local t = setupTable(4)
+  sharesOnCharters(t)
+  local supply = tokenSupply(t, 'PR', 5)
+  local ny = priceToken(t, 'NY', 100)
+  tick(t)
+  local start = moneyOf(t)
+  moveShares(t, 12, 1, 'PR President Share', 1)
+  tick(t)
+  check(t.env.launchingSeat(12) == nil, 'not before the certificate stays')
+  t.env.entityButtonPress2(); type(t, '50'); t.env.paysAnother(nil, 'Red')
+  check(t.env.pickingReceiver, 'a payment is half done')
+  tick(t, 2)
+  check(t.env.selected == 12 and not t.env.pickingReceiver and label(t.bank, 'operationValueLabel') == '$', 'the Bank selects PR')
+  check(warnings(t, 'Seat 1 launches PR: choose its share price on the Bank') == 1, 'and says so')
+  check(plain(t.bank, 'selectedLabel'):find('choose its share price', 1, true) ~= nil, 'the band too')
+  check(plain(t.bank, 'launchTitle') == 'LAUNCH PR\nSeat 1 pays twice the share price', 'the title says who pays')
+  check(button(t.bank, 'payFullButton').width == 0 and button(t.bank, 'getsButton').width == 0 and button(t.bank, 'paysAnotherButton').label == '', 'the payments give way')
+  check(plain(t.bank, 'launchButton100') == '$100\npays $200', 'got ' .. label(t.bank, 'launchButton100'))
+  check(moneyOf(t) == start, 'nothing is paid yet')
+  -- Looking at another board and back
+  t.env.entityButtonPress2()
+  check(button(t.bank, 'launchButton100').width == 0 and button(t.bank, 'getsButton').width == 1030, 'a seat has its payments')
+  t.env.entityButtonPress11()
+  check(button(t.bank, 'launchButton100').width == 0, 'NY is not launching')
+  t.env.entityButtonPress12()
+  check(button(t.bank, 'launchButton100').width > 0, 'PR still waits')
+  -- The player cannot pay
+  transfer(t, 1, 15, '150')      -- $250 left
+  t.env.entityButtonPress12()
+  local before = moneyOf(t)
+  check(button(t.bank, 'launchButton124').color == t.env.TAN and button(t.bank, 'launchButton137').color == t.env.PALE, '$248 is possible, $274 is not')
+  t.env.launchAt137(nil, 'Red')
+  check(moneyOf(t) == before and lastMessage(t):find('only has $250', 1, true) ~= nil and t.env.launchingSeat(12) == 1, 'refused: ' .. lastMessage(t))
+  check(supply.count == 5 and t.env.undoAction == nil, 'and nothing happens')
+  -- Launched at $100, below NY in its column
+  t.env.launchAt100(nil, 'Red'); tick(t, 3)
+  check(treasury(t, 1) == 50 and treasury(t, 12) == 200, 'Seat 1 paid $200 into the treasury')
+  check(logHas(t, 'Seat 1 launched PR at $100: $200 to its treasury'), 'logged')
+  check(supply.count == 4 and t.env.sharePrice(12) == 100, 'a token from the supply is on $100')
+  check(supply.last.position.z < ny.position.z and table.concat(t.env.priceOrder(), ',') == '11,12', 'below NY (4.33)')
+  check(button(t.bank, 'launchButton100').width == 0 and button(t.bank, 'payFullButton').width > 0, 'PR has its payments')
+  check(plain(t.bank, 'undoButton') == 'UNDO\nPR launch at $100', 'it can be undone')
+  t.env.launchAt100(nil, 'Red')
+  check(treasury(t, 12) == 200, 'never paid twice')
+  -- Undo: the money, the token, and the price can be picked again
+  t.env.entityButtonPress2()
+  undo(t); tick(t, 3)
+  check(moneyOf(t) == before and supply.count == 5 and t.env.sharePrice(12) == nil, 'all back')
+  check(t.env.selected == 12 and button(t.bank, 'launchButton100').width > 0, 'and the prices are there again')
+  t.env.launchAt40(nil, 'Red')
+  supply.last.position, supply.last.moving = vec(0, 5, 21.5), true     -- still flying to the track
+  undo(t)
+  check(supply.count == 5 and moneyOf(t) == before, 'a token on its way goes back too')
+  t.env.launchAt40(nil, 'Red'); tick(t, 3)
+  -- Saved and loaded: launched, and a waiting launch still waits
+  moveShares(t, 8, 2, 'ER President Share', 1); tick(t, 3)
+  local t2 = setupTable(0)
+  for company = 1, 16 do if t.zones[company] then t2.zones[company].cards = t.zones[company].cards end end
+  t2.env.onLoad(t.env.onSave()); tick(t2, 2)
+  check(t2.env.launchingSeat(12) == nil and t2.env.launchingSeat(8) == 2, 'PR is launched, ER still waits after a load')
+  -- A President change moves the certificate: no new launch
+  moveShares(t, 1, 2, 'PR President Share', 1); tick(t, 3)
+  check(t.env.launchingSeat(12) == nil, 'a new President launches nothing')
+  removeCard(t.zones[2], 'PR President Share'); tick(t, 4)
+  table.insert(t.zones[3].cards, card('PR President Share')); tick(t, 3)
+  check(t.env.launchingSeat(12) == nil, 'nor a slow swap')
+  -- Back on the charter: available again
+  moveShares(t, 3, 12, 'PR President Share', 1); tick(t, 3)
+  check(warnings(t, 'The PR President certificate is back on its charter') == 1, 'says UNDO gives the money back')
+  moveShares(t, 12, 4, 'PR President Share', 1); tick(t, 3)
+  check(t.env.launchingSeat(12) == 4, 'it can be launched again')
+  -- In the draft nothing launches
+  t.env.setDraftRunning({true})
+  check(t.env.launchingSeat(12) == nil, 'not during the draft')
+  t.env.setDraftRunning({false})
+  -- Another game on the same table
+  t.env.newGame(4); tick(t, 3)
+  check(t.env.launchingSeat(12) == nil and t.env.launchingSeat(8) == nil, 'certificates left on the seats are no launch')
+end
+
+do -- launch: the IC bonus (5.35), by hand, and tokens already on the track
+  local t = setupTable(4)
+  sharesOnCharters(t)
+  local last = tokenSupply(t, 'IC', 1)
+  tick(t)
+  moveShares(t, 10, 3, 'IC President Share', 1); tick(t, 3)
+  check(button(t.bank, 'launchButton80').tooltip:find('$80 bonus', 1, true) ~= nil, 'the tooltip tells the bonus')
+  local before, bank = moneyOf(t), treasury(t, 15)
+  t.env.launchAt80(nil, 'Red'); tick(t, 3)
+  check(treasury(t, 3) == 240 and treasury(t, 10) == 240 and treasury(t, 15) == bank - 80, 'IC gets $160 and $80 from the bank')
+  check(t.env.sharePrice(10) == 80 and logHas(t, 'and a $80 bonus from the bank'), 'the last token of the supply is used')
+  undo(t); tick(t, 3)
+  check(moneyOf(t) == before and t.env.onTokenSupply(last.position), 'undone, with the bonus; the last token is back')
+  -- A token put on the track by hand moves to the price
+  local er = priceToken(t, 'ER', 60)
+  moveShares(t, 8, 1, 'ER President Share', 1); tick(t, 3)
+  local x = er.position.x
+  t.env.launchAt90(nil, 'Red'); tick(t, 3)
+  check(t.env.sharePrice(8) == 90 and treasury(t, 8) == 180, 'the token on the track is used')
+  undo(t); tick(t, 3)
+  check(er.position.x == x, 'and goes back to where it was')
+  t.env.launchAt60(nil, 'Red')
+  check(er.position.x == x and er.moves == 2, 'a token already on the price stays')
+  -- No token: the money moves all the same
+  moveShares(t, 9, 2, 'GT President Share', 1); tick(t, 3)
+  t.env.launchAt50(nil, 'Red')
+  check(treasury(t, 9) == 100 and lastMessage(t) ~= nil and warnings(t, 'Put one GT token on $50 by hand') == 1, 'says what to do')
+  -- By hand
+  moveShares(t, 11, 4, 'NY President Share', 1); tick(t, 3)
+  before = moneyOf(t)
+  t.env.launchByHand(nil, 'Red'); tick(t, 1)
+  check(moneyOf(t) == before and t.env.launchingSeat(11) == nil and button(t.bank, 'payFullButton').width > 0, 'by hand: no money moves')
+  check(logHas(t, 'Seat 4 launched NY by hand'), 'and it is logged')
+  -- A save from before launches: every President counts as launched
+  local saved = t.env.onSave(); saved.launched = nil
+  local t2 = setupTable(0)
+  t2.zones[1].cards = {card('PR President Share')}
+  t2.env.onLoad(saved); tick(t2, 3)
+  check(t2.env.launchingSeat(12) == nil, 'an old save asks for no launch')
 end
 
 print(string.format('%d passed, %d failed', passed, failures))
