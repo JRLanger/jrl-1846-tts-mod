@@ -14,7 +14,7 @@
 --   9. Zones and share counting (9b holding and certificate limits,
 --      9c presidents, 9d share prices, 9e rounds, 9f price moves,
 --      9g share trades, 9i issue and redeem, 9h operating order,
---      9j phases and trains)
+--      9j phases and trains, 9k game end)
 --  10. New game
 
 ----------------------------------------------------------------------------
@@ -389,6 +389,8 @@ function onSave()
     launched = launchedList(),
     tradeReturns = tradeReturns,
     issues = issues,
+    bankBroken = bankBroken,
+    endSet = endSet,
     gameStarted = gameStarted,
     autoSetup = autoSetup,
     autoDraft = autoDraft,
@@ -422,6 +424,7 @@ function onLoad(saved_data)
     undoHistory = loaded_data.undoHistory or {}
     tradeReturns = loaded_data.tradeReturns or {}
     issues = loaded_data.issues or {}
+    bankBroken, endSet = loaded_data.bankBroken == true, loaded_data.endSet
     launched, launchedUnknown = {}, loaded_data.launched == nil
     for _, company in ipairs(loaded_data.launched or {}) do launched[company] = true end
     gameStarted = loaded_data.gameStarted ~= false  -- saves before v0.21 had a game going
@@ -818,7 +821,7 @@ function paysAnother(obj, playerColor)
 end
 
 -- Transfer values between target and source treasury.
--- Only the Bank may go below $0 (that means the Bank is broken).
+-- Only the Bank may go below $0; at $0 it is broken (section 9k).
 -- quiet: no chat or log line; the caller writes one for the whole payment.
 -- Returns true if the transfer happened.
 function transferFunds(transferValue, target, source, playerColor, quiet)
@@ -833,7 +836,6 @@ function transferFunds(transferValue, target, source, playerColor, quiet)
     return false
   end
 
-  local bankBefore = gameEntities[BANK].treasury
   targetEntity.treasury = targetEntity.treasury + value
   sourceEntity.treasury = sourceEntity.treasury - value
   recordMoney(source, target, value)
@@ -845,10 +847,7 @@ function transferFunds(transferValue, target, source, playerColor, quiet)
     insertToLog(message)
   end
 
-  if bankBefore >= 0 and gameEntities[BANK].treasury < 0 then
-    broadcastToAll('The Bank is broken! ($' .. gameEntities[BANK].treasury .. ')', {1, 0.2, 0.2})
-    insertToLog('The Bank is broken')
-  end
+  if not bankBroken and gameEntities[BANK].treasury <= 0 then breakBank() end
   return true
 end
 
@@ -952,6 +951,10 @@ function undoLast(last)
   for _, item in ipairs(last.money) do
     gameEntities[item.target].treasury = gameEntities[item.target].treasury - item.value
     gameEntities[item.source].treasury = gameEntities[item.source].treasury + item.value
+  end
+  if last.broke ~= nil then
+    gameEntities[BANK].treasury = gameEntities[BANK].treasury - last.broke.added
+    bankBroken, endSet = false, last.broke.endSet
   end
   incomePaid = last.incomePaid
   insertToLog('Undone: ' .. last.text)
@@ -2127,6 +2130,10 @@ function roundButtonState()
   if not gameStarted then
     return {label = 'NEXT ROUND', tooltip = 'Start a game on the Bank first'}
   end
+  if isLastRound() then
+    if roundConfirming then return {label = 'CLICK AGAIN TO CONFIRM', tooltip = 'Counts the final scores', confirm = true} end
+    return {label = 'END THE GAME', tooltip = 'After the last payout of ' .. roundName() .. ': shows the final scores (10.3)'}
+  end
   local tooltip = 'Ends ' .. roundName() .. ' and starts ' .. nextRoundName()
   if currentRound == 1 then
     tooltip = tooltip .. '.\nShare prices move first (5.52): one column left with shares in the Stock Market, one right when players hold 100%'
@@ -2152,7 +2159,7 @@ function nextRoundPressed(parameters)
   if not roundConfirming then
     roundConfirming = true
     pushRoundButton()
-    local text = 'Click again to end ' .. roundName()
+    local text = 'Click again to end ' .. (isLastRound() and 'the game and count the scores' or roundName())
     local waiting = waitingToOperate()
     if #waiting > 0 then text = text .. '. Not operated yet: ' .. entityNames(waiting) end
     warn(text, playerColor)
@@ -2165,6 +2172,11 @@ function nextRoundPressed(parameters)
     return
   end
   roundConfirming = false
+  if isLastRound() then
+    pushRoundButton()
+    endGame(playerColor)
+    return
+  end
   advanceRound()
 end
 
@@ -2190,6 +2202,11 @@ function advanceRound()
       line = line .. '. The first OR of the game runs in reverse price order'
     end
     if gamePhase < 3 then line = line .. '. Pay the private income first (PRIVATE INCOME on the Bank)' end
+  end
+  if isLastRound() then
+    line = line .. '. This is the last round of the game'
+  elseif endSet ~= nil and roundSet >= endSet then
+    line = line .. '. The game ends after ' .. roundName(3, endSet)
   end
   broadcastToAll(line, {1, 1, 1})
   Global.call('moveRoundMarker', {currentRound})
@@ -3012,6 +3029,7 @@ function checkPhase()
     startPhase(gamePhase + 1, buyer)
   end
   checkTrainLimits()
+  checkLastTrain()
 end
 
 function startPhase(phase, buyer)
@@ -3051,6 +3069,113 @@ function remindPhasedOut(company)
   local _, phasedOut = trainsOf(company)
   if phasedOut == 0 then return end
   broadcastToAll(gameEntities[company].name .. ' ran: remove its ' .. (phasedOut == 1 and 'phased out train' or phasedOut .. ' phased out trains') .. ' (6.69)', {1, 1, 1})
+end
+
+----------------------------------------------------------------------------
+-- 9k. Game end (rules 10.1, 10.3, 10.4; 2 player variant)
+--
+-- When the bank runs out, the $500s set aside at setup go in, and the game
+-- ends after the last OR of this set of rounds. With 2 players the last phase
+-- IV train also ends it, one set later. The round button then says END THE
+-- GAME: it only counts the scores, so it can be pressed again after a late
+-- correction. A game that ends by bankruptcy (10.2) is not noticed.
+----------------------------------------------------------------------------
+
+ALL_MONEY = 12000          -- in the box; what is not in the bank is set aside (2.2)
+LAST_TRAINS_2_PLAYERS = 4  -- phase IV trains in the 2 player variant
+bankBroken = false         -- saved
+endSet = nil               -- the game ends after OR <endSet>.2; saved
+
+-- List prices, without the debt of the independents (6.91). They only count
+-- when the game ends before phase III. A test checks them against Global.lua.
+PRIVATE_PRICES = {
+  ['Little Miami'] = 40, ['Boomtown'] = 40, ['Lake Shore Line'] = 40, ['Michigan Central'] = 40, ['Ohio & Indiana'] = 40,
+  ['Steamboat Company'] = 40, ['Meat Packing Company'] = 60, ['Tunnel Blasting Company'] = 60,
+  ['Chicago and Western Indiana'] = 60, ['Mail Contract'] = 80, ['Big 4'] = 40, ['Michigan Southern'] = 60,
+}
+
+function isLastRound()
+  return gameStarted and endSet ~= nil and currentRound == 3 and roundSet >= endSet
+end
+
+-- The end can only come sooner
+local function setGameEnd(set)
+  if endSet == nil or set < endSet then endSet = set end
+  pushRoundButton()
+end
+
+function breakBank()
+  local added = ALL_MONEY - (startingTreasuries.bank[currentPlayerCount()] or ALL_MONEY)
+  if undoAction ~= nil then undoAction.broke = {added = added, endSet = endSet} end
+  bankBroken = true
+  gameEntities[BANK].treasury = gameEntities[BANK].treasury + added
+  setGameEnd(roundSet)
+  updateTreasuryLabels()
+  local text = 'The bank ran out of money'
+  insertToLog(text .. ': $' .. added .. ' set aside goes in. The game ends after ' .. roundName(3, endSet))
+  broadcastToAll(text .. '! The $' .. added .. ' set aside at setup goes in. The game ends after ' .. roundName(3, endSet) .. ' (10.1)', {1, 0.2, 0.2})
+end
+
+-- 2 player variant: the last phase IV train was bought
+function checkLastTrain()
+  if gamePlayers ~= 2 or endSet ~= nil then return end
+  local count = 0
+  for company = FIRST_COMPANY, LAST_COMPANY do
+    count = count + (trainTracking.trains[company] or {0, 0, 0, 0})[4]
+  end
+  if count < LAST_TRAINS_2_PLAYERS then return end
+  setGameEnd(roundSet + 1)
+  local text = 'The last phase IV train is bought: the game ends after ' .. roundName(3, endSet)
+  insertToLog(text)
+  broadcastToAll(text .. ', or sooner if the bank runs out (2 player variant)', {1, 0.2, 0.2})
+end
+
+-- Rule 10.3, best first: {{seat, name, cash, shares, privates, total, winner}, ...}
+function finalScores()
+  local scores = {}
+  for seat = FIRST_SEAT, currentPlayerCount() do
+    local counts, names = scanZone(seat)
+    local score = {seat = seat, name = gameEntities[seat].name, cash = gameEntities[seat].treasury, shares = 0, privates = 0}
+    for company = FIRST_COMPANY, LAST_COMPANY do
+      score.shares = score.shares + counts[company] * (sharePrice(company) or 0)
+    end
+    if gamePhase < 3 then
+      for name, price in pairs(PRIVATE_PRICES) do
+        if names[name] then score.privates = score.privates + price end
+      end
+    end
+    score.total = score.cash + score.shares + score.privates
+    table.insert(scores, score)
+  end
+  table.sort(scores, function(a, b)
+    if a.total ~= b.total then return a.total > b.total end
+    return a.seat < b.seat
+  end)
+  for _, score in ipairs(scores) do score.winner = score.total == scores[1].total end
+  return scores
+end
+
+function endGame(playerColor)
+  for company = FIRST_COMPANY, LAST_COMPANY do   -- a token in a hand has no price for now
+    if not priceSettled(company) then
+      warn('Wait for the price tokens to settle', playerColor)
+      return
+    end
+  end
+  local scores = finalScores()
+  local winners = {}
+  for _, score in ipairs(scores) do
+    if score.winner then table.insert(winners, score.name) end
+  end
+  for i = #scores, 1, -1 do   -- the log shows the newest line first
+    local score = scores[i]
+    insertToLog(i .. '. ' .. score.name .. ' ' .. money(score.total) .. ': cash ' .. money(score.cash) .. ', shares ' .. money(score.shares) ..
+      (score.privates > 0 and ', privates ' .. money(score.privates) or ''))
+  end
+  local text = table.concat(winners, ' and ') .. (#winners > 1 and ' win' or ' wins') .. ' with ' .. money(scores[1].total)
+  insertToLog('End of the game. ' .. text)
+  broadcastToAll('End of the game. ' .. text .. '!', GOLD)
+  Global.call('showScores', {scores = scores})
 end
 
 ----------------------------------------------------------------------------
@@ -3212,6 +3337,7 @@ function newGame(playerCount)
   for entity = FIRST_SEAT, BANK do
     gameEntities[entity].treasury = 0
   end
+  bankBroken, endSet = false, nil
   gameEntities[BANK].treasury = startingTreasuries.bank[playerCount]
   insertToLog('Bank size set to $' .. startingTreasuries.bank[playerCount])
   for seat = FIRST_SEAT, playerCount do

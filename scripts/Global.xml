@@ -1,4 +1,5 @@
-<!-- Global UI - JRL 1846 - the private draft (Global.lua shows and fills these panels).
+<!-- Global UI - JRL 1846 - the private draft and the final scores
+     (Global.lua shows and fills these panels).
      Colors as on the Bank: parchment, ink and gold (Bank.lua, section 1) -->
 
 <!-- Everyone: whose turn it is, and a way out -->
@@ -41,5 +42,55 @@
     <Text id="auctionInfo" fontSize="13" color="#4A3F2F" alignment="UpperLeft" preferredHeight="72">-</Text>
     <Button id="auctionBuy" colors="#D99900|#EDB02A|#B88200|#EFE9DC" textColor="#261F17" onClick="auctionBuy" fontSize="16" preferredHeight="40">Buy</Button>
     <Button id="auctionPass" colors="#E3D6BD|#F0E5CF|#CDBD9E|#EFE9DC" textColor="#261F17" onClick="auctionPass" fontSize="16" preferredHeight="40">Pass</Button>
+  </VerticalLayout>
+</Panel>
+
+<!-- Everyone: the final scores. Global.lua sets the height for the number of players. -->
+<Panel id="scorePanel" active="false" rectAlignment="MiddleCenter" offsetXY="0 40" width="680" height="370" color="#F7F2E8" outline="#D99900" outlineSize="2 2">
+  <VerticalLayout padding="12 12 12 12" spacing="4" childForceExpandHeight="false">
+    <Text fontSize="22" fontStyle="Bold" color="#261F17" preferredHeight="38">FINAL SCORES</Text>
+    <HorizontalLayout color="#261F17" padding="12 12 4 4" spacing="6" childForceExpandWidth="false" preferredHeight="30">
+      <Text fontSize="14" fontStyle="Bold" color="#FFFFFF" alignment="MiddleLeft" preferredWidth="250">Player</Text>
+      <Text fontSize="14" fontStyle="Bold" color="#FFFFFF" alignment="MiddleRight" preferredWidth="85">Cash</Text>
+      <Text fontSize="14" fontStyle="Bold" color="#FFFFFF" alignment="MiddleRight" preferredWidth="85">Shares</Text>
+      <Text fontSize="14" fontStyle="Bold" color="#FFFFFF" alignment="MiddleRight" preferredWidth="85">Privates</Text>
+      <Text fontSize="14" fontStyle="Bold" color="#FFFFFF" alignment="MiddleRight" preferredWidth="95">Total</Text>
+    </HorizontalLayout>
+    <HorizontalLayout id="score1" color="#EFE9DC" padding="12 12 4 4" spacing="6" childForceExpandWidth="false" preferredHeight="40">
+      <Text id="score1Name" fontSize="16" color="#261F17" alignment="MiddleLeft" preferredWidth="250">-</Text>
+      <Text id="score1Cash" fontSize="16" color="#261F17" alignment="MiddleRight" preferredWidth="85">-</Text>
+      <Text id="score1Shares" fontSize="16" color="#261F17" alignment="MiddleRight" preferredWidth="85">-</Text>
+      <Text id="score1Privates" fontSize="16" color="#261F17" alignment="MiddleRight" preferredWidth="85">-</Text>
+      <Text id="score1Total" fontSize="16" fontStyle="Bold" color="#261F17" alignment="MiddleRight" preferredWidth="95">-</Text>
+    </HorizontalLayout>
+    <HorizontalLayout id="score2" color="#EFE9DC" padding="12 12 4 4" spacing="6" childForceExpandWidth="false" preferredHeight="40">
+      <Text id="score2Name" fontSize="16" color="#261F17" alignment="MiddleLeft" preferredWidth="250">-</Text>
+      <Text id="score2Cash" fontSize="16" color="#261F17" alignment="MiddleRight" preferredWidth="85">-</Text>
+      <Text id="score2Shares" fontSize="16" color="#261F17" alignment="MiddleRight" preferredWidth="85">-</Text>
+      <Text id="score2Privates" fontSize="16" color="#261F17" alignment="MiddleRight" preferredWidth="85">-</Text>
+      <Text id="score2Total" fontSize="16" fontStyle="Bold" color="#261F17" alignment="MiddleRight" preferredWidth="95">-</Text>
+    </HorizontalLayout>
+    <HorizontalLayout id="score3" color="#EFE9DC" padding="12 12 4 4" spacing="6" childForceExpandWidth="false" preferredHeight="40">
+      <Text id="score3Name" fontSize="16" color="#261F17" alignment="MiddleLeft" preferredWidth="250">-</Text>
+      <Text id="score3Cash" fontSize="16" color="#261F17" alignment="MiddleRight" preferredWidth="85">-</Text>
+      <Text id="score3Shares" fontSize="16" color="#261F17" alignment="MiddleRight" preferredWidth="85">-</Text>
+      <Text id="score3Privates" fontSize="16" color="#261F17" alignment="MiddleRight" preferredWidth="85">-</Text>
+      <Text id="score3Total" fontSize="16" fontStyle="Bold" color="#261F17" alignment="MiddleRight" preferredWidth="95">-</Text>
+    </HorizontalLayout>
+    <HorizontalLayout id="score4" color="#EFE9DC" padding="12 12 4 4" spacing="6" childForceExpandWidth="false" preferredHeight="40">
+      <Text id="score4Name" fontSize="16" color="#261F17" alignment="MiddleLeft" preferredWidth="250">-</Text>
+      <Text id="score4Cash" fontSize="16" color="#261F17" alignment="MiddleRight" preferredWidth="85">-</Text>
+      <Text id="score4Shares" fontSize="16" color="#261F17" alignment="MiddleRight" preferredWidth="85">-</Text>
+      <Text id="score4Privates" fontSize="16" color="#261F17" alignment="MiddleRight" preferredWidth="85">-</Text>
+      <Text id="score4Total" fontSize="16" fontStyle="Bold" color="#261F17" alignment="MiddleRight" preferredWidth="95">-</Text>
+    </HorizontalLayout>
+    <HorizontalLayout id="score5" color="#EFE9DC" padding="12 12 4 4" spacing="6" childForceExpandWidth="false" preferredHeight="40">
+      <Text id="score5Name" fontSize="16" color="#261F17" alignment="MiddleLeft" preferredWidth="250">-</Text>
+      <Text id="score5Cash" fontSize="16" color="#261F17" alignment="MiddleRight" preferredWidth="85">-</Text>
+      <Text id="score5Shares" fontSize="16" color="#261F17" alignment="MiddleRight" preferredWidth="85">-</Text>
+      <Text id="score5Privates" fontSize="16" color="#261F17" alignment="MiddleRight" preferredWidth="85">-</Text>
+      <Text id="score5Total" fontSize="16" fontStyle="Bold" color="#261F17" alignment="MiddleRight" preferredWidth="95">-</Text>
+    </HorizontalLayout>
+    <Button id="scoreClose" colors="#E3D6BD|#F0E5CF|#CDBD9E|#EFE9DC" textColor="#261F17" onClick="closeScores" fontSize="15" preferredHeight="36">Close</Button>
   </VerticalLayout>
 </Panel>

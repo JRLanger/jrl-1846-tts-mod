@@ -165,8 +165,16 @@ and let JR test it live before the next.
     train limit (6.83) and, when a corporation ran, to remove its phased out
     trains (6.69). A phase change cannot be undone. The PHASE III buttons on
     the Big 4 and Michigan Southern boards are gone.
-11. Game end (10.1, 10.3): after the bank breaks, say when the game ends,
-    add the $500s set aside, and show final scores.
+11. Done (v0.26): game end (Bank section 9k). At $0 or less `breakBank` adds
+    the money set aside ($12,000 minus the bank size, once; `bankBroken`) and
+    sets `endSet`: the game ends after OR <endSet>.2 (10.1). 2 players: the
+    4th phase IV train on the charters sets it one set later. In the last OR
+    the round button says END THE GAME: `endGame` counts `finalScores` (cash,
+    shares at the track price, and list prices of the privates before phase
+    III; no treasuries) into the log and Global `showScores` (window
+    `scorePanel` in Global.xml, closed per player). It changes nothing, so it
+    can be pressed again after a correction. UNDO also takes back a broken
+    bank. A game ended by bankruptcy (10.2) is not noticed.
 12. Done (v0.26): UNDO button (Bank section 6b). An action (transfer, payout,
     private income, end of a round, the price drop of a President's sale)
     records its money, price tokens, `operated` mark, `incomePaid` and round

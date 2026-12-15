@@ -464,6 +464,49 @@ function changePhase(parameters)
   end
 end
 
+-- The final scores (10.3), in a window for everyone. The Bank calls
+-- showScores({scores = {{seat, name, cash, shares, privates, total, winner}}}),
+-- best first. Each player closes it for themself.
+SCORE_ROWS = 5
+SCORE_PANEL_TOP, SCORE_ROW_HEIGHT = 150, 44   -- in UI pixels
+scoreViewers = {}
+
+function showScores(parameters)
+  local scores = parameters.scores
+  for i = 1, SCORE_ROWS do
+    local score, row = scores[i], 'score' .. i
+    UI.setAttribute(row, 'active', score ~= nil and 'true' or 'false')
+    if score ~= nil then
+      local player = Player[SEAT_COLORS[score.seat]]
+      local name = player ~= nil and player.seated and player.steam_name or nil
+      UI.setAttribute(row, 'color', score.winner and '#D99900' or '#EFE9DC')
+      UI.setValue(row .. 'Name', score.name .. (name ~= nil and ' - ' .. name or ''))
+      UI.setValue(row .. 'Cash', '$' .. score.cash)
+      UI.setValue(row .. 'Shares', '$' .. score.shares)
+      UI.setValue(row .. 'Privates', score.privates > 0 and '$' .. score.privates or '-')
+      UI.setValue(row .. 'Total', '$' .. score.total)
+    end
+  end
+  scoreViewers = {'Grey', 'Black'}
+  for _, color in ipairs(getSeatedPlayers()) do
+    if not contains(scoreViewers, color) then table.insert(scoreViewers, color) end
+  end
+  UI.setAttribute('scorePanel', 'height', tostring(SCORE_PANEL_TOP + #scores * SCORE_ROW_HEIGHT))
+  UI.setAttribute('scorePanel', 'visibility', table.concat(scoreViewers, '|'))
+  UI.setAttribute('scorePanel', 'active', 'true')
+end
+
+function closeScores(player)
+  for i = #scoreViewers, 1, -1 do
+    if scoreViewers[i] == player.color then table.remove(scoreViewers, i) end
+  end
+  if #scoreViewers == 0 then
+    UI.setAttribute('scorePanel', 'active', 'false')   -- an empty list would show it to everyone
+  else
+    UI.setAttribute('scorePanel', 'visibility', table.concat(scoreViewers, '|'))
+  end
+end
+
 -- x of a seat when playerCount seats share the table edge evenly
 function seatX(seat, playerCount)
   local pitch = TABLE_LENGTH / playerCount

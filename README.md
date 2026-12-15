@@ -176,6 +176,14 @@ Trem de lado está obsoleto: roda mais uma vez e não conta no limite. Depois qu
 
 A mudança de fase não pode ser desfeita. As peças ficam na sacola "Removed at setup".
 
+## Fim de jogo
+
+Quando o banco fica sem dinheiro, o Bank soma as notas de $500 separadas no setup e avisa quando o jogo acaba: depois da segunda OR da sequência em que ele quebrou (10.1). Com 2 jogadores, comprar o último trem da fase IV também marca o fim, uma sequência completa depois.
+
+Na última OR o botão do mapa vira **END THE GAME**. Depois do último pagamento, clique duas vezes: uma janela mostra a classificação de todos, e o log guarda os números. A conta é dinheiro mais ações pelo preço final (10.3). Os caixas das companhias não contam. As privadas só contam, pelo preço de lista sem a dívida, se o jogo acabar antes da fase III.
+
+O botão não muda nada na mesa: se faltou corrigir algo, corrija e clique de novo. Se o jogo acabar por falência de todos menos um (10.2), conte à mão.
+
 ## Desfazer (UNDO)
 
 O botão UNDO, embaixo no The Bank, desfaz a última ação e mostra qual é ela. O primeiro clique pergunta (o botão fica vermelho); o segundo desfaz. Dá para voltar várias ações, uma por vez, até 20.

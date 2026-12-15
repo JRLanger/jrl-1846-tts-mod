@@ -373,8 +373,9 @@ end
 do -- the bank can break
   local t = setupTable()
   transfer(t, 15, 3, '6000')
-  check(treasury(t, 15) == -200, 'bank may go below $0')
-  check(t.env.gameLog[1] == '6 - The Bank is broken', 'bank broken is logged: ' .. t.env.gameLog[1])
+  check(treasury(t, 15) == 4800, 'the $5000 set aside (2 players) goes in, got ' .. treasury(t, 15))
+  check(t.env.gameLog[1] == '6 - The bank ran out of money: $5000 set aside goes in. The game ends after OR 1.2', 'bank broken is logged: ' .. t.env.gameLog[1])
+  check(t.env.gameLog[2]:find('Transferred', 1, true) ~= nil, 'after the payment')
 end
 
 do -- share counting, labels pushed only on change, zones follow boards
@@ -3469,6 +3470,119 @@ do -- Global.lua moves the pieces of a phase change
   check(#w.bag.contents == 0 and w.world.objects[w.env.PHASE_MARKER].position.x == w.env.PHASE_SPOTS[2][1], 'phase II only moves the marker')
   w.env.changePhase({phase = 3, closed = {}, keepMail = false})
   check(w.away(w.env.PRIVATES['Mail Contract'].card), 'a Mail Contract of a player goes')
+end
+
+do -- the bank runs out: the game ends after the second OR of this set (10.1)
+  for players, added in pairs({[2] = 5000, [3] = 5500, [4] = 4500, [5] = 3000}) do
+    local t = setupTable(players)
+    local bank = treasury(t, 15)
+    transfer(t, 15, 1, tostring(bank - 1))
+    check(not t.env.bankBroken and t.env.endSet == nil, 'one dollar left')
+    transfer(t, 15, 1, '1')
+    check(t.env.bankBroken and treasury(t, 15) == added, players .. ' players: $' .. added .. ' goes in, got ' .. treasury(t, 15))
+    transfer(t, 15, 1, tostring(added + 100))
+    check(treasury(t, 15) == -100, 'only once; the bank goes on paying')
+  end
+
+  local t = setupTable(4)
+  local pr = priceToken(t, 'PR', 100)
+  tick(t, 3)
+  endRound(t); endRound(t); endRound(t)
+  check(t.env.roundSet == 2 and t.env.currentRound == 1, 'Stock Round 2')
+  local before = moneyOf(t)
+  transfer(t, 15, 1, '9000')
+  check(t.env.endSet == 2 and warnings(t, 'The game ends after OR 2.2 (10.1)') == 1, 'says when')
+  -- Undo: the $500s go back too
+  undo(t)
+  check(moneyOf(t) == before and not t.env.bankBroken and t.env.endSet == nil, 'undone')
+  transfer(t, 15, 1, '9000')
+  local saved = t.env.onSave()
+  local t2 = setupTable(0); t2.env.onLoad(saved)
+  check(t2.env.bankBroken and t2.env.endSet == 2, 'saved and loaded')
+  endRound(t)
+  check(warnings(t, 'OR 2.1 begins. Pay the private income first (PRIVATE INCOME on the Bank). The game ends after OR 2.2') == 1, 'OR 2.1 says it')
+  check(label(t.map, 'roundButton') == '[b]END OR 2.1[/b]', 'not the last one')
+  endRound(t)
+  check(warnings(t, 'This is the last round of the game') == 1, 'OR 2.2 says it')
+  check(label(t.map, 'roundButton') == '[b]END THE GAME[/b]', 'the button ends the game, got ' .. label(t.map, 'roundButton'))
+  -- The scores
+  local shown
+  t.world.Global.call = function(name, p) if name == 'showScores' then shown = p.scores end end
+  t.env.gameEntities[1].treasury, t.env.gameEntities[2].treasury = 500, 800
+  t.env.gameEntities[3].treasury, t.env.gameEntities[4].treasury = 300, 10
+  t.env.launched[12] = true; t.env.launched[11] = true
+  moveToPrice(t, pr, 100)
+  t.zones[1].cards = {card('PR President Share'), card('PR Share'), card('NY Share')}   -- NY has no price
+  t.zones[3].cards = {card('Mail Contract'), card('Big 4')}
+  tick(t, 5)
+  t.env.gameEntities[3].treasury = 300
+  t.env.nextRoundPressed({'Red'})
+  check(shown == nil and label(t.map, 'roundButton') == '[b]CLICK AGAIN TO CONFIRM[/b]', 'asks first')
+  pr.held_by_color = 'Red'
+  pr.position = vec(0, 5, 18); tick(t)
+  t.env.nextRoundPressed({'Red'})
+  if shown ~= nil then check(false, 'waits for the price token') end
+  check(lastMessage(t):find('Wait for the price tokens', 1, true) ~= nil, 'says so, got ' .. lastMessage(t))
+  pr.held_by_color = nil
+  moveToPrice(t, pr, 100); tick(t, 4)
+  local rounds = t.env.currentRound
+  t.env.nextRoundPressed({'Red'}); t.env.nextRoundPressed({'Red'})
+  check(#shown == 4 and shown[1].seat == 1 and shown[2].seat == 2, 'a tie: by seat')
+  check(shown[1].total == 800 and shown[1].cash == 500 and shown[1].shares == 300 and shown[1].winner and shown[2].winner, 'both win')
+  check(shown[3].seat == 3 and shown[3].privates == 120 and shown[3].total == 420 and not shown[3].winner, 'before phase III the privates count, without the debt')
+  check(logHas(t, 'End of the game. Seat 1 and Seat 2 win with $800') and logHas(t, '3. Seat 3 $420: cash $300, shares $0, privates $120'), 'in the log')
+  check(t.env.currentRound == rounds and label(t.map, 'roundButton') == '[b]END THE GAME[/b]', 'can be counted again')
+  t.env.gamePhase = 3
+  t.env.gameEntities[2].treasury = 801
+  t.env.nextRoundPressed({'Red'}); t.env.nextRoundPressed({'Red'})
+  check(shown[1].seat == 2 and not shown[2].winner and shown[3].privates == 0, 'after phase III they do not')
+  check(warnings(t, 'End of the game. Seat 2 wins with $801!') == 1, 'one winner')
+  t.env.newGame(4)
+  check(not t.env.bankBroken and t.env.endSet == nil, 'a new game starts over')
+end
+
+do -- 2 players: the last phase IV train
+  local t = setupTable(2)
+  tick(t, 3)
+  t.env.gamePhase = 4
+  t.zones[12].cards = {card('6 or 7/8 Train'), card('6 or 7/8 Train')}
+  t.zones[11].cards = {card('6 or 7/8 Train')}; tick(t, 3)
+  check(t.env.endSet == nil, 'one left')
+  t.zones[11].cards = {deck({'6 or 7/8 Train', '6 or 7/8 Train'})}; tick(t, 5)
+  check(t.env.endSet == 2 and warnings(t, 'The last phase IV train is bought: the game ends after OR 2.2') == 1, 'one set later, said once')
+  transfer(t, 15, 1, '9000')
+  check(t.env.endSet == 1, 'sooner when the bank runs out')
+  undo(t)
+  check(t.env.endSet == 2, 'undone: the train still ends it')
+  local t3 = setupTable(3)
+  t3.env.gamePhase = 4
+  t3.zones[11].cards = {deck({'6 or 7/8 Train', '6 or 7/8 Train', '6 or 7/8 Train', '6 or 7/8 Train'})}; tick(t3, 4)
+  check(t3.env.endSet == nil, 'only with 2 players')
+end
+
+do -- the score window
+  local world, env = setupWorld()
+  world.Player = setmetatable({}, {__index = function(_, color) return {seated = color == 'Red', steam_name = 'Ana'} end})
+  world.getSeatedPlayers = function() return {'Red', 'Blue'} end
+  env.showScores({scores = {
+    {seat = 2, name = 'Seat 2', cash = 500, shares = 300, privates = 0, total = 800, winner = true},
+    {seat = 1, name = 'Seat 1', cash = 1, shares = 0, privates = 40, total = 41},
+  }})
+  local ui = world.ui
+  check(ui.scorePanel.active == 'true' and ui.scorePanel.visibility == 'Grey|Black|Red|Blue', 'everyone sees it')
+  check(ui.score1Name.value == 'Seat 2 - Ana' and ui.score2Name.value == 'Seat 1' and ui.score1Total.value == '$800', 'names and totals')
+  check(ui.score1Privates.value == '-' and ui.score2Privates.value == '$40', 'privates')
+  check(ui.score1.color ~= ui.score2.color and ui.score3.active == 'false', 'the winner stands out; rows not used are away')
+  env.closeScores({color = 'Red'})
+  check(ui.scorePanel.visibility == 'Grey|Black|Blue' and ui.scorePanel.active == 'true', 'Red closes it only for Red')
+  for _, color in ipairs({'Blue', 'Grey', 'Black'}) do env.closeScores({color = color}) end
+  check(ui.scorePanel.active == 'false', 'closed for all')
+  -- The list prices match the draft's
+  local t = setupTable(2)
+  for name, price in pairs(env.PRICES) do
+    local debt = env.PRIVATE_INFO[name].price and tonumber(env.PRIVATE_INFO[name].price:match('%+ %$(%d+)')) or 0
+    check(t.env.PRIVATE_PRICES[name] == price - debt, 'list price of ' .. name)
+  end
 end
 
 print(string.format('%d passed, %d failed', passed, failures))
