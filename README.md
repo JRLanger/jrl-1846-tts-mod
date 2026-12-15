@@ -33,7 +33,7 @@ Para jogar, gere o `.json` direto na pasta de saves do TTS. No Mac ela é `~/Lib
 Para testar sem refazer o setup e o draft, `tools/test_save.py` pega o save que o build gerou e escreve outro já no meio de um jogo: 5 jogadores, começo da Stock Round 2 (depois da OR 1.2). PR, NY, B&O, C&O e GT foram lançadas, com fichas de preço na trilha ($112, $100, $80, $70, $70) e fichas de origem no mapa; ER e IC estão livres. Cada assento tem privadas (Ohio & Indiana está com a NY), Big 4 e Michigan Southern já receberam o caixa, as quatro primeiras companhias têm um trem 2 e há dinheiro em todos. Ao fim da Stock Round, B&O cai (ações na Stock Market) e C&O sobe (100% com jogadores); o presidente da PR tem ações para vender.
 
 ```bash
-python3 Mod/tools/test_save.py "Save Games/0.23 - Em desenvolvimento/TS_Save_4.json" ~/Library/"Tabletop Simulator"/Saves/"JRL 1846 v0.26 Test.json" "JRL 1846 v0.26 Test"
+python3 Mod/tools/test_save.py "Save Games/0.23 - Em desenvolvimento/TS_Save_4.json" ~/Library/"Tabletop Simulator"/Saves/"JRL 1846 v0.27 Test.json" "JRL 1846 v0.27 Test"
 ```
 
 ## Setup automático
@@ -205,7 +205,8 @@ Cada upload ganha uma tag no git (`v0.18`, `v0.22`…), para que qualquer versã
 | v0.23 | publicada em 2026-12-13 | tag `v0.23` |
 | v0.24 | publicada em 2026-12-13 | tag `v0.24` |
 | v0.25 | publicada em 2026-12-14 | tag `v0.25` |
-| v0.26 | em desenvolvimento | — |
+| v0.26 | publicada em 2026-12-15 | tag `v0.26` |
+| v0.27 | em desenvolvimento | — |
 
 ## Ideias futuras
 
